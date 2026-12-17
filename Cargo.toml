@@ -59,6 +59,7 @@ chrono = { version = "0.4", features = ["serde"] }
 
 # Error handling
 anyhow = "1"
+tempfile = "3"
 
 # Terminal colors
 colored = "3"

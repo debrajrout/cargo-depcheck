@@ -2,6 +2,10 @@ use std::path::PathBuf;
 
 use clap::{Parser, Subcommand, ValueEnum};
 
+fn parse_threshold(value: &str) -> anyhow::Result<f64> {
+    crate::config::validate_threshold(value.parse()?)
+}
+
 // Outer struct named "cargo" so `cargo depcheck` works as a subcommand. When
 // cargo invokes a plugin, it passes the subcommand name as the first
 // argument — e.g. `cargo-depcheck depcheck [args]`. This wrapper absorbs it.
@@ -40,6 +44,7 @@ pub struct Args {
         long,
         value_name = "SCORE",
         env = "CARGO_DEPCHECK_THRESHOLD",
+        value_parser = parse_threshold,
         global = true
     )]
     pub threshold: Option<f64>,
@@ -66,9 +71,8 @@ pub struct Args {
     #[arg(long, value_name = "PATH", global = true)]
     pub baseline: Option<PathBuf>,
 
-    /// Write this run's JSON report to PATH for a later `--baseline` run to
-    /// compare against. Writes the file regardless of the output format, and
-    /// never changes this run's own exit code.
+    /// Save a JSON baseline including warnings and critical findings hidden by
+    /// the display threshold. Incomplete scans leave PATH untouched and exit 3.
     #[arg(long, value_name = "PATH", global = true)]
     pub write_baseline: Option<PathBuf>,
 

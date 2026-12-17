@@ -87,10 +87,18 @@ pub fn load(
         .collect::<Result<Vec<_>>>()?;
 
     Ok(Config {
-        threshold: raw.threshold,
+        threshold: raw.threshold.map(validate_threshold).transpose()?,
         fail_on,
         ignores,
     })
+}
+
+pub fn validate_threshold(value: f64) -> Result<f64> {
+    anyhow::ensure!(
+        (0.0..=100.0).contains(&value),
+        "threshold must be a finite number between 0 and 100"
+    );
+    Ok(value)
 }
 
 fn parse_fail_on(s: &str) -> Result<FailOn> {
@@ -137,6 +145,16 @@ mod tests {
 
     fn date(s: &str) -> NaiveDate {
         NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap()
+    }
+
+    #[test]
+    fn threshold_range_includes_both_endpoints() {
+        for value in [0.0, 12.5, 100.0] {
+            assert_eq!(validate_threshold(value).unwrap(), value);
+        }
+        for value in [f64::NEG_INFINITY, -0.1, 100.1, f64::INFINITY, f64::NAN] {
+            assert!(validate_threshold(value).is_err());
+        }
     }
 
     #[test]

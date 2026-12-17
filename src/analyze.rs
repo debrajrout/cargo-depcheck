@@ -32,6 +32,17 @@ pub struct Analysis {
     pub degraded: bool,
 }
 
+impl Analysis {
+    // Baseline creation and comparison must use exactly the same population.
+    pub fn baseline_findings(&self) -> impl Iterator<Item = &report::Finding> {
+        self.all_findings.iter().filter(|finding| {
+            !self.ignored_names.contains(&finding.node.name)
+                && (score::rounded(finding.risk.total) >= self.threshold
+                    || finding.risk.level >= score::RiskLevel::Warn)
+        })
+    }
+}
+
 pub async fn run(args: &Args, machine_readable: bool, now: DateTime<Utc>) -> Result<Analysis> {
     let quiet = args.quiet;
     if args.no_advisories && args.no_fetch {

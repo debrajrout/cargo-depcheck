@@ -16,6 +16,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Upgrade analysis requires a current lockfile, including during dry runs.
+  Upgrades create an exclusive backup and retain it if rollback fails.
+- Frozen mode uses local caches for both registry and RustSec data.
+- Saved baselines retain warnings and critical findings hidden by the display
+  threshold. Incomplete scans cannot overwrite a baseline.
+- Invalid baselines and thresholds outside the finite 0–100 range are rejected.
+
 - **CI could not test an Action input before the release that added it.** The
   dogfood job runs this checkout's `action.yml`, but that action installs the
   latest *published* binary — so passing it `top`/`comment` (new in 0.4.0)

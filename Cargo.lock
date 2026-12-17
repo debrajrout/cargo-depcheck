@@ -302,6 +302,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tame-index",
+ "tempfile",
  "terminal_size",
  "tokio",
  "unicode-width",

@@ -18,7 +18,39 @@ mod storage;
 mod upgrade;
 
 #[tokio::main]
-async fn main() -> Result<()> {
+async fn main() -> std::process::ExitCode {
+    match run().await {
+        Ok(()) => std::process::ExitCode::SUCCESS,
+        Err(error) => {
+            let kind = error
+                .downcast_ref::<Failure>()
+                .copied()
+                .unwrap_or(Failure::Analysis);
+            eprintln!("error: {error:#}");
+            std::process::ExitCode::from(kind as u8)
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+#[repr(u8)]
+pub(crate) enum Failure {
+    Analysis = 4,
+    Upgrade = 5,
+    Recovery = 6,
+}
+
+impl std::fmt::Display for Failure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Analysis => "analysis failed",
+            Self::Upgrade => "upgrade failed",
+            Self::Recovery => "lockfile recovery required",
+        })
+    }
+}
+
+async fn run() -> Result<()> {
     let cli::Cargo {
         cmd: cli::CargoCommand::Depcheck(mut args),
     } = cli::Cargo::parse();

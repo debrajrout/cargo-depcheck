@@ -33,7 +33,7 @@ pub async fn run(mut args: Args, upgrade_args: &UpgradeArgs) -> Result<()> {
     args.locked = true;
     let analysis = analyze::run(&args, false, Timestamp::now()).await?;
     let lockfile = analysis.workspace_root.join("Cargo.lock");
-    ensure_no_backup(&lockfile)?;
+    ensure_no_backup(&lockfile).context(crate::Failure::Recovery)?;
     if analysis.degraded {
         eprintln!("error: dependency data is incomplete; refusing to modify Cargo.lock");
         std::process::exit(3);
@@ -82,33 +82,43 @@ pub async fn run(mut args: Args, upgrade_args: &UpgradeArgs) -> Result<()> {
         return Ok(());
     }
 
-    let original =
-        fs::read(&lockfile).with_context(|| format!("failed to back up {}", lockfile.display()))?;
-    let mut transaction = LockfileTransaction::new(lockfile.clone(), original.clone())?;
+    let original = fs::read(&lockfile).context(crate::Failure::Upgrade)?;
+    let mut transaction = LockfileTransaction::new(lockfile.clone(), original.clone())
+        .context(crate::Failure::Upgrade)?;
 
-    for candidate in &validated {
-        apply_update(&runner, &manifest, candidate).with_context(|| {
-            format!(
-                "failed to update {} from {} to {}",
-                candidate.name, candidate.from, candidate.to
-            )
-        })?;
-    }
-
-    let updated = fs::read(&lockfile)
-        .with_context(|| format!("failed to read updated {}", lockfile.display()))?;
+    let applied = (|| -> Result<Vec<u8>> {
+        for candidate in &validated {
+            apply_update(&runner, &manifest, candidate).with_context(|| {
+                format!(
+                    "failed to update {} from {} to {}",
+                    candidate.name, candidate.from, candidate.to
+                )
+            })?;
+        }
+        let updated = fs::read(&lockfile)
+            .with_context(|| format!("failed to read updated {}", lockfile.display()))?;
+        if updated != original && !upgrade_args.no_verify {
+            println!("\nVerifying the updated workspace with cargo check...");
+            anyhow::ensure!(runner.check(&manifest)?, "cargo check failed");
+        }
+        Ok(updated)
+    })();
+    let updated = match applied {
+        Ok(bytes) => bytes,
+        Err(error) => {
+            transaction
+                .restore()
+                .with_context(|| format!("upgrade failed ({error:#})"))
+                .context(crate::Failure::Recovery)?;
+            return Err(error)
+                .context("the original Cargo.lock was restored")
+                .context(crate::Failure::Upgrade);
+        }
+    };
     if updated == original {
         transaction.commit();
         println!("Cargo.lock is already up to date within the selected compatibility lines.");
         return Ok(());
-    }
-
-    if !upgrade_args.no_verify {
-        println!("\nVerifying the updated workspace with cargo check...");
-        if !runner.check(&manifest)? {
-            transaction.restore()?;
-            bail!("cargo check failed; the original Cargo.lock was restored");
-        }
     }
 
     let changes = lockfile_changes(&original, &updated);

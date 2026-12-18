@@ -193,7 +193,10 @@ cargo depcheck --fail-on critical
 | `0` | Clean, or nothing reached your `--fail-on` level |
 | `1` | Something at or above `--fail-on` was found |
 | `2` | Usage error (bad flag, bad config) |
-| `3` | Registry or advisory data was incomplete (`--allow-incomplete` to allow) |
+| 3 | Incomplete data or unmet advisory freshness requirement |
+| 4 | Analysis, Cargo metadata, or report I/O failed |
+| 5 | Upgrade or verification failed |
+| 6 | An existing backup or failed rollback requires recovery |
 
 First run needs network (the crates.io sparse index and the RustSec
 advisory DB). Both land in the caches `cargo` already uses, so later runs

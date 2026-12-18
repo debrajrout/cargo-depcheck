@@ -530,7 +530,7 @@ fn upgrade_detects_interrupted_transaction_even_without_candidates() {
         .current_dir(&root)
         .args(["depcheck", "upgrade", "--compatible", "--no-advisories"])
         .assert()
-        .failure()
+        .code(6)
         .stderr(predicate::str::contains("upgrade backup exists"));
     assert_eq!(fs::read(backup).unwrap(), b"previous");
     fs::remove_dir_all(root).unwrap();
@@ -852,4 +852,15 @@ fn security_gate_requires_advisories() {
         ])
         .assert()
         .code(2);
+}
+
+#[test]
+fn missing_manifest_is_an_operational_failure() {
+    let dir = tempfile::tempdir().unwrap();
+    depcheck()
+        .args(["depcheck", "--no-advisories", "--manifest-path"])
+        .arg(dir.path().join("missing.toml"))
+        .assert()
+        .code(4)
+        .stderr(predicate::str::contains("cargo metadata"));
 }

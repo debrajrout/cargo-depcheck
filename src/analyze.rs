@@ -217,6 +217,13 @@ pub async fn run(args: &Args, machine_readable: bool, now: Timestamp) -> Result<
             }
         },
     };
+    if let Some(hours) = args.max_advisory_age_hours {
+        let age = db.as_ref().and_then(|db| advisories::age_seconds(db, now));
+        if !advisories::fresh(age, hours) {
+            eprintln!("error: RustSec commit age is unknown or exceeds {hours} hours. Refresh the database and check your clock.");
+            std::process::exit(3);
+        }
+    }
     let degraded = !unchecked.is_empty() || advisory_degraded;
 
     let all_findings: Vec<report::Finding> = nodes

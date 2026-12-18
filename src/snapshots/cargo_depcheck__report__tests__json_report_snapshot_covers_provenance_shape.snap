@@ -11,6 +11,7 @@ expression: output
     "manifest_path": "/workspace/sample-project/Cargo.toml"
   },
   "advisory_db_commit": "abc123def456",
+  "advisory_db_age_seconds": 3600,
   "summary": {
     "total": 346,
     "critical": 1,

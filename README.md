@@ -453,3 +453,8 @@ policy uses RustSec vulnerability severity independently of the health score,
 display threshold and top limit. It respects ignores and baseline comparisons.
 Unrated vulnerabilities trigger every level. Informational notices are excluded.
 The policy requires an available advisory database.
+
+Use --max-advisory-age-hours 48 to require a RustSec commit from the last
+48 hours. The check uses the database commit time. A fresh fetch of an older
+commit can still fail. An unknown or excessive age exits 3 even when incomplete
+results are allowed. JSON reports include advisory_db_age_seconds.

@@ -94,6 +94,15 @@ pub struct Args {
     #[arg(long, global = true)]
     pub no_fetch: bool,
 
+    /// Require the latest RustSec commit to be at most HOURS old
+    #[arg(
+        long,
+        global = true,
+        conflicts_with = "no_advisories",
+        value_name = "HOURS"
+    )]
+    pub max_advisory_age_hours: Option<u32>,
+
     /// Print only summary counts (including an INCOMPLETE marker when needed)
     #[arg(short, long, global = true)]
     pub quiet: bool,

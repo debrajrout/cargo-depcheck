@@ -70,6 +70,7 @@ pub struct JsonReport {
     /// checked against, if advisories were checked at all (`None` with
     /// `--no-advisories`, or if the cached-only open couldn't resolve one).
     pub advisory_db_commit: Option<String>,
+    pub advisory_db_age_seconds: Option<u64>,
     pub summary: JsonSummary,
     pub findings: Vec<JsonFinding>,
     /// Crates resolved at more than one version in the same graph — build
@@ -307,6 +308,7 @@ pub struct JsonExtras<'a> {
     pub ignored: Vec<(String, Option<String>)>,
     pub project: JsonProject,
     pub advisory_db_commit: Option<String>,
+    pub advisory_db_age_seconds: Option<u64>,
 }
 
 pub fn to_json(
@@ -323,6 +325,7 @@ pub fn to_json(
         generated_at: now.to_string(),
         project: extras.project,
         advisory_db_commit: extras.advisory_db_commit,
+        advisory_db_age_seconds: extras.advisory_db_age_seconds,
         summary: JsonSummary {
             total: summary.total,
             critical: summary.critical,
@@ -1564,6 +1567,7 @@ mod tests {
                     manifest_path: "/workspace/sample-project/Cargo.toml".to_string(),
                 },
                 advisory_db_commit: Some("abc123def456".to_string()),
+                advisory_db_age_seconds: Some(3600),
             },
         );
         // `generated_at` is real wall-clock time in production (`Timestamp::now()`

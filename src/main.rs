@@ -114,6 +114,10 @@ async fn main() -> Result<()> {
                 duplicates: analysis.duplicates.clone(),
                 ignored: analysis.ignored_with_reason.clone(),
                 project,
+                advisory_db_age_seconds: analysis
+                    .db
+                    .as_ref()
+                    .and_then(|db| advisories::age_seconds(db, now)),
                 advisory_db_commit: analysis.db.as_ref().and_then(advisories::commit_hash),
             },
         )

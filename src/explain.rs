@@ -71,7 +71,7 @@ pub async fn run(args: &Args, crate_name: &str, max_paths: usize) -> Result<()> 
         .map(|finding| {
             Explanation::build(
                 finding,
-                analysis.meta_map.get(crate_name),
+                finding.node.registry_metadata(&analysis.meta_map),
                 analysis.db.as_ref(),
                 now,
                 analysis.threshold,
@@ -226,7 +226,7 @@ impl Explanation {
                     )
                 }
             }
-            None if node.is_registry => "registry metadata unavailable".to_string(),
+            None if node.is_registry() => "registry metadata unavailable".to_string(),
             None => "not a registry crate; no published versions to compare".to_string(),
         };
 
@@ -645,7 +645,7 @@ mod tests {
                 depth: 2,
                 dependent_count: 3,
                 transitive_dependent_count: 25,
-                is_registry: true,
+                source: "crates.io".into(),
                 kind: NodeKind::Normal,
             },
             risk: RiskScore {

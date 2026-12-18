@@ -60,6 +60,7 @@ jiff = { version = "0.2", default-features = false, features = ["std"] }
 # Error handling
 anyhow = "1"
 tempfile = "3"
+sha2 = "0.10"
 
 # Terminal colors
 colored = "3"

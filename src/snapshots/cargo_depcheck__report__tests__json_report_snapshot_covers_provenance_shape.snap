@@ -3,7 +3,7 @@ source: src/report.rs
 expression: output
 ---
 {
-  "schema_version": 4,
+  "schema_version": 5,
   "tool_version": "0.4.0",
   "generated_at": "REDACTED",
   "project": {
@@ -27,6 +27,7 @@ expression: output
   },
   "findings": [
     {
+      "source": "crates.io",
       "name": "openssl",
       "version": "0.10.45",
       "score": 94.0,
@@ -49,6 +50,7 @@ expression: output
       "advisories": []
     },
     {
+      "source": "crates.io",
       "name": "tokio",
       "version": "1.30.0",
       "score": 55.0,
@@ -71,6 +73,7 @@ expression: output
       "advisories": []
     },
     {
+      "source": "crates.io",
       "name": "libc",
       "version": "0.2.180",
       "score": 15.0,

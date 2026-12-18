@@ -151,7 +151,7 @@ pub async fn run(args: &Args, machine_readable: bool, now: Timestamp) -> Result<
     };
     let unique_names: BTreeSet<String> = nodes
         .iter()
-        .filter(|n| n.is_registry)
+        .filter(|n| n.is_registry())
         .map(|n| n.name.clone())
         .collect();
     let attempted = unique_names.len();
@@ -214,9 +214,15 @@ pub async fn run(args: &Args, machine_readable: bool, now: Timestamp) -> Result<
         .map(|node| {
             let node_advisories = db
                 .as_ref()
+                .filter(|_| node.is_registry())
                 .map(|database| advisories::lookup(database, &node.name, &node.version))
                 .unwrap_or_default();
-            let risk = score::compute(&node, meta_map.get(&node.name), &node_advisories, now);
+            let risk = score::compute(
+                &node,
+                node.registry_metadata(&meta_map),
+                &node_advisories,
+                now,
+            );
             report::Finding {
                 node,
                 risk,

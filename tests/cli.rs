@@ -573,7 +573,7 @@ fn path_dependencies_are_not_applicable_not_unknown() {
     let report: serde_json::Value =
         serde_json::from_slice(&assert.get_output().stdout).expect("valid JSON report");
 
-    assert_eq!(report["schema_version"], 4);
+    assert_eq!(report["schema_version"], 5);
     assert_eq!(report["summary"]["total"], 2);
     assert_eq!(report["summary"]["not_applicable"], 2);
     assert_eq!(report["summary"]["unknown"], 0);

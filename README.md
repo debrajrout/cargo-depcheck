@@ -357,7 +357,7 @@ the per-command options. The upgrade command is intentionally local and
 human-focused; the GitHub Action continues to analyze without modifying a
 checkout.
 
-`--json` output carries `schema_version` (currently `4`) plus
+`--json` output carries `schema_version` (currently `5`) plus
 `tool_version`, `generated_at`, `project`, and `advisory_db_commit`, so a
 stored report still makes sense when you read it back later. Schema 3
 introduced exclusive `notices`, `not_applicable`, and `ignored` summary
@@ -436,3 +436,11 @@ your project, that's a bug report worth filing.
 ## License
 
 Dual-licensed under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE).
+
+### Source identity
+
+JSON schema 5 identifies crates.io packages explicitly and uses a SHA-256
+fingerprint for Git, alternative registry and path sources. Workspace paths
+are relative to the workspace. External paths depend on the checkout location.
+Only crates.io packages receive crates.io metadata and RustSec matches.
+Older baseline entries without a source are assumed to come from crates.io.

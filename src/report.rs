@@ -31,11 +31,8 @@ const HEADER_FIXED_WIDTH: usize = 1 + 5 + 1 + 3 + 1 + 12;
 /// continuation reads as part of the line above rather than as a new reason.
 const CONTINUATION_INDENT: usize = 5;
 
-/// Bumped to 4 for the optional per-finding `baseline` field. Everything
-/// schema 3 guaranteed is unchanged: a report produced without `--baseline`
-/// is byte-identical to what schema 3 emitted, and the new key appears only
-/// when a comparison actually happened.
-pub const JSON_SCHEMA_VERSION: u32 = 4;
+/// Schema 5 records a source identity for each resolved package.
+pub const JSON_SCHEMA_VERSION: u32 = 5;
 
 #[derive(Clone)]
 pub struct Finding {
@@ -136,6 +133,7 @@ pub struct JsonComponents {
 
 #[derive(Serialize)]
 pub struct JsonFinding {
+    pub source: String,
     pub name: String,
     pub version: String,
     pub score: f64,
@@ -200,17 +198,17 @@ pub fn degraded_warning(
 /// threshold — a duplicate is worth knowing about regardless of whether
 /// either copy individually scores high enough to appear as a finding.
 pub fn duplicate_groups(all_findings: &[Finding]) -> Vec<JsonDuplicate> {
-    let mut by_name: HashMap<&str, Vec<Version>> = HashMap::new();
+    let mut by_name: HashMap<(&str, &str), Vec<Version>> = HashMap::new();
     for f in all_findings {
         by_name
-            .entry(f.node.name.as_str())
+            .entry((f.node.name.as_str(), f.node.source.as_str()))
             .or_default()
             .push(f.node.version.clone());
     }
 
     let mut groups: Vec<JsonDuplicate> = by_name
         .into_iter()
-        .filter_map(|(name, mut versions)| {
+        .filter_map(|((name, _source), mut versions)| {
             versions.sort();
             versions.dedup();
             (versions.len() > 1).then(|| JsonDuplicate {
@@ -284,11 +282,11 @@ pub fn summarize(
             RiskLevel::Critical => summary.critical += 1,
             RiskLevel::Warn => summary.warnings += 1,
             RiskLevel::Low
-                if finding.node.is_registry && !meta_map.contains_key(&finding.node.name) =>
+                if finding.node.is_registry() && !meta_map.contains_key(&finding.node.name) =>
             {
                 summary.unknown += 1;
             }
-            RiskLevel::Low if !finding.node.is_registry && finding.advisories.is_empty() => {
+            RiskLevel::Low if !finding.node.is_registry() && finding.advisories.is_empty() => {
                 summary.not_applicable += 1;
             }
             RiskLevel::Low if score::rounded(finding.risk.total) > 0.0 => summary.notices += 1,
@@ -670,6 +668,7 @@ fn json_finding(
     now: Timestamp,
 ) -> JsonFinding {
     JsonFinding {
+        source: finding.node.source.clone(),
         name: finding.node.name.clone(),
         version: finding.node.version.to_string(),
         score: score::rounded(finding.risk.total),
@@ -860,7 +859,7 @@ pub(crate) fn reason_lines(
         lines.push(advisory_line(advisory));
     }
 
-    if let Some(meta) = meta_map.get(&node.name) {
+    if let Some(meta) = node.registry_metadata(meta_map) {
         if meta.is_yanked(&node.version) {
             lines.push(format!(
                 "yanked: {} {} was pulled from crates.io",
@@ -876,7 +875,7 @@ pub(crate) fn reason_lines(
         if risk.maintenance > 0.0 {
             lines.push(maintenance_line(days));
         }
-    } else if node.is_registry {
+    } else if node.is_registry() {
         lines.push("registry metadata unavailable; version and publish health unchecked".into());
     } else if advisories.is_empty() {
         lines.push("non-registry source; version and publish health not applicable".into());
@@ -974,12 +973,12 @@ mod tests {
         let mut healthy = test_finding("healthy", false, RiskLevel::Low, 0.0);
         let unknown = test_finding("unknown", false, RiskLevel::Low, 0.0);
         let mut not_applicable = test_finding("path-dep", false, RiskLevel::Low, 0.0);
-        not_applicable.node.is_registry = false;
+        not_applicable.node.source = "path:test".into();
 
         // Keep these mutable assignments explicit: registry metadata is what
         // distinguishes checked low-risk crates from `unknown`.
-        notice.node.is_registry = true;
-        healthy.node.is_registry = true;
+        notice.node.source = "crates.io".into();
+        healthy.node.source = "crates.io".into();
 
         let findings = vec![
             test_finding("critical", false, RiskLevel::Critical, 80.0),
@@ -1046,7 +1045,7 @@ mod tests {
         );
 
         let mut almost_zero = test_finding("almost-zero", false, RiskLevel::Low, raw_total);
-        almost_zero.node.is_registry = true;
+        almost_zero.node.source = "crates.io".into();
 
         let now = Timestamp::now();
         let mut meta_map = HashMap::new();
@@ -1173,7 +1172,7 @@ mod tests {
                 depth: 1,
                 dependent_count: 0,
                 transitive_dependent_count: 0,
-                is_registry: true,
+                source: "crates.io".into(),
                 kind: crate::graph::NodeKind::Normal,
             },
             risk: RiskScore {
@@ -1316,7 +1315,7 @@ mod tests {
                 depth: 1,
                 dependent_count: 3,
                 transitive_dependent_count: 26,
-                is_registry: true,
+                source: "crates.io".into(),
                 kind: crate::graph::NodeKind::Normal,
             },
             risk: RiskScore {
@@ -1402,7 +1401,7 @@ mod tests {
                     depth: 1,
                     dependent_count: 23,
                     transitive_dependent_count: 31,
-                    is_registry: true,
+                    source: "crates.io".into(),
                     kind: crate::graph::NodeKind::Normal,
                 },
                 risk: RiskScore {
@@ -1424,7 +1423,7 @@ mod tests {
                     depth: 2,
                     dependent_count: 3,
                     transitive_dependent_count: 5,
-                    is_registry: true,
+                    source: "crates.io".into(),
                     kind: crate::graph::NodeKind::Normal,
                 },
                 risk: RiskScore {
@@ -1446,7 +1445,7 @@ mod tests {
                     depth: 1,
                     dependent_count: 1,
                     transitive_dependent_count: 1,
-                    is_registry: true,
+                    source: "crates.io".into(),
                     kind: crate::graph::NodeKind::Normal,
                 },
                 risk: RiskScore {

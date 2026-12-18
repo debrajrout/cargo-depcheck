@@ -168,7 +168,7 @@ fn select_candidates_from(
     let mut candidates = Vec::new();
     let mut skipped = Vec::new();
     for finding in findings {
-        if !finding.node.is_registry {
+        if !finding.node.is_registry() {
             skipped.push(format!(
                 "{} {}: non-registry dependency; update its source manually",
                 finding.node.name, finding.node.version
@@ -505,7 +505,12 @@ mod tests {
                 depth: 1,
                 dependent_count: 1,
                 transitive_dependent_count: 1,
-                is_registry,
+                source: if is_registry {
+                    "crates.io"
+                } else {
+                    "path:test"
+                }
+                .into(),
                 kind: crate::graph::NodeKind::Normal,
             },
             risk: crate::score::RiskScore {

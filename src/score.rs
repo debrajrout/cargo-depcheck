@@ -453,7 +453,7 @@ mod tests {
             depth: 1,
             dependent_count,
             transitive_dependent_count,
-            is_registry: true,
+            source: "crates.io".into(),
             kind: crate::graph::NodeKind::Normal,
         }
     }

@@ -291,6 +291,7 @@ dependencies = [
  "semver",
  "serde",
  "serde_json",
+ "sha2",
  "tame-index",
  "tempfile",
  "terminal_size",

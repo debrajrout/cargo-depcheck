@@ -235,7 +235,10 @@ fn build_result(
     let mut partial_fingerprints = HashMap::new();
     partial_fingerprints.insert(
         "cargo-depcheck/dependency-fingerprint",
-        format!("{}-{}", finding.node.name, finding.node.version),
+        format!(
+            "{}-{}-{}",
+            finding.node.name, finding.node.version, finding.node.source
+        ),
     );
 
     SarifResult {
@@ -321,7 +324,7 @@ mod tests {
                 depth: 1,
                 dependent_count: 1,
                 transitive_dependent_count: 1,
-                is_registry: true,
+                source: "crates.io".into(),
                 kind: crate::graph::NodeKind::Normal,
             },
             risk: RiskScore {

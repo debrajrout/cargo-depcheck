@@ -287,7 +287,7 @@ mod tests {
                 depth: 2,
                 dependent_count: 3,
                 transitive_dependent_count: 25,
-                is_registry: true,
+                source: "crates.io".into(),
                 kind: NodeKind::Normal,
             },
             risk: RiskScore {

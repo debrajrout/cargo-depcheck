@@ -83,7 +83,7 @@ pub struct Baseline {
     /// a lower threshold surfaces crates it never had a chance to record —
     /// worth warning about rather than reporting as a pile of new findings.
     pub threshold: Option<f64>,
-    entries: HashMap<(String, String), Entry>,
+    entries: HashMap<(String, String, String), Entry>,
 }
 
 #[derive(Debug)]
@@ -118,6 +118,8 @@ struct BaselineSummary {
 
 #[derive(Deserialize)]
 struct BaselineFinding {
+    #[serde(default)]
+    source: Option<String>,
     name: String,
     version: String,
     #[serde(default)]
@@ -159,7 +161,7 @@ pub fn load(path: &Path) -> Result<Baseline> {
             crate::config::validate_threshold(threshold)?;
         }
     }
-    let mut entries: HashMap<(String, String), Entry> = HashMap::new();
+    let mut entries: HashMap<(String, String, String), Entry> = HashMap::new();
     for finding in parsed.findings {
         anyhow::ensure!(
             !finding.name.trim().is_empty(),
@@ -175,7 +177,11 @@ pub fn load(path: &Path) -> Result<Baseline> {
             })
             .transpose()?;
         let entry = entries
-            .entry((finding.name, finding.version))
+            .entry((
+                finding.name,
+                finding.version,
+                finding.source.unwrap_or_else(|| "crates.io".into()),
+            ))
             .or_insert_with(|| Entry {
                 level: None,
                 advisories: BTreeSet::new(),
@@ -227,7 +233,11 @@ fn parse_level(level: &str) -> Option<RiskLevel> {
 
 impl Baseline {
     pub fn classify(&self, finding: &Finding) -> BaselineState {
-        let key = (finding.node.name.clone(), finding.node.version.to_string());
+        let key = (
+            finding.node.name.clone(),
+            finding.node.version.to_string(),
+            finding.node.source.clone(),
+        );
         let Some(entry) = self.entries.get(&key) else {
             return BaselineState::New(NewReason::NotInBaseline);
         };
@@ -357,7 +367,7 @@ mod tests {
                 depth: 1,
                 dependent_count: 0,
                 transitive_dependent_count: 0,
-                is_registry: true,
+                source: "crates.io".into(),
                 kind: NodeKind::Normal,
             },
             risk: RiskScore {
@@ -397,6 +407,17 @@ mod tests {
         let baseline = baseline_from(ONE_WARN);
         let state = baseline.classify(&finding("wasi", "0.11.1", RiskLevel::Warn, 52.8));
         assert_eq!(state, BaselineState::Known);
+    }
+
+    #[test]
+    fn identical_name_and_version_from_another_source_is_new() {
+        let baseline = baseline_from(ONE_WARN);
+        let mut other = finding("wasi", "0.11.1", RiskLevel::Warn, 46.4);
+        other.node.source = "git:fork".into();
+        assert_eq!(
+            baseline.classify(&other),
+            BaselineState::New(NewReason::NotInBaseline)
+        );
     }
 
     #[test]

@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Registry lookups preserve completed results at the batch deadline and limit concurrent requests to 16.
+
 ### Added
 
 - The GitHub Action accepts `version: local`, which skips the release download

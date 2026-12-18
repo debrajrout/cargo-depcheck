@@ -61,6 +61,7 @@ jiff = { version = "0.2", default-features = false, features = ["std"] }
 anyhow = "1"
 tempfile = "3"
 sha2 = "0.10"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
 
 # Terminal colors
 colored = "3"

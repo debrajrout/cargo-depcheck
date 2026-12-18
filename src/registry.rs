@@ -4,6 +4,7 @@ use std::pin::Pin;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
+use futures_util::{stream, StreamExt};
 use jiff::Timestamp;
 use reqwest::Client;
 use semver::Version;
@@ -26,13 +27,7 @@ const USER_AGENT: &str = concat!(
 /// whole run.
 const PER_CRATE_TIMEOUT: Duration = Duration::from_secs(20);
 
-/// Hard ceiling on the *entire* batch. `AsyncRemoteSparseIndex::krates()`
-/// only applies `PER_CRATE_TIMEOUT` to crates after the first — the first
-/// one it processes goes through an untimed path that retries a connect or
-/// timeout error forever with no cap or backoff (verified: a single
-/// dependency against an unreachable proxy hangs indefinitely without this).
-/// This is a gap in the upstream API, not something callers can configure
-/// around, so the whole call is wrapped here instead.
+/// Deadline for the whole queue including requests waiting for a slot.
 const BATCH_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// Reads `BATCH_TIMEOUT`, unless overridden for tests. A hardcoded 60s bound
@@ -199,40 +194,78 @@ impl IndexSource for SparseRegistry {
                     .collect();
             }
 
-            let timeout = batch_timeout();
-            let requested = names.clone();
-            let raw = tokio::time::timeout(
-                timeout,
-                self.remote
-                    .krates(names, true, Some(PER_CRATE_TIMEOUT), &lock),
-            )
-            .await;
-
-            let Ok(raw) = raw else {
-                return requested
-                    .into_iter()
-                    .map(|name| {
-                        (
-                            name,
-                            Err(anyhow::anyhow!(
-                                "sparse index request did not complete within {timeout:?}"
-                            )),
-                        )
-                    })
-                    .collect();
-            };
-
-            raw.into_iter()
-                .map(|(name, result)| {
-                    let result = result
-                        .map_err(|err| anyhow::anyhow!("{err}"))
-                        .context("sparse index request failed")
-                        .and_then(|krate| krate.as_ref().map(to_metadata).transpose());
-                    (name, result)
-                })
-                .collect()
+            let lock = &lock;
+            collect_batch(names, batch_timeout(), |name| async move {
+                let krate = self
+                    .remote
+                    .krate_async(name.as_str().try_into()?, true, lock)
+                    .await
+                    .context("sparse index request failed")?;
+                krate.as_ref().map(to_metadata).transpose()
+            })
+            .await
         })
     }
+}
+
+// Drop outstanding requests at the deadline while preserving every completed result.
+async fn collect_batch<F, Fut>(names: BTreeSet<String>, timeout: Duration, fetch: F) -> FetchResults
+where
+    F: Fn(String) -> Fut,
+    Fut: Future<Output = Result<Option<Metadata>>>,
+{
+    let mut pending = names.clone();
+    let mut results = FetchResults::new();
+    let requests = stream::iter(names)
+        .map(|name| {
+            let request = fetch(name.clone());
+            async move {
+                let result = tokio::time::timeout(PER_CRATE_TIMEOUT, request)
+                    .await
+                    .context("registry request timed out")
+                    .and_then(|v| v);
+                (name, result)
+            }
+        })
+        .buffer_unordered(16);
+    tokio::pin!(requests);
+    let deadline = tokio::time::Instant::now() + timeout;
+    while let Ok(Some((name, result))) = tokio::time::timeout_at(deadline, requests.next()).await {
+        pending.remove(&name);
+        results.insert(name, result);
+    }
+    for name in pending {
+        results.insert(
+            name,
+            Err(anyhow::anyhow!(
+                "sparse index request did not complete within {timeout:?}"
+            )),
+        );
+    }
+    results
+}
+
+#[tokio::test]
+async fn partial_batch_preserves_completed_work_and_marks_only_slow_requests() {
+    let names = BTreeSet::from(["slow".into(), "fast".into(), "failed".into()]);
+    let results = collect_batch(names, Duration::from_millis(50), |name| async move {
+        match name.as_str() {
+            "slow" => std::future::pending().await,
+            "failed" => anyhow::bail!("original error"),
+            _ => Ok(None),
+        }
+    })
+    .await;
+    assert!(matches!(results["fast"], Ok(None)));
+    assert_eq!(
+        results["failed"].as_ref().unwrap_err().to_string(),
+        "original error"
+    );
+    assert!(results["slow"]
+        .as_ref()
+        .unwrap_err()
+        .to_string()
+        .contains("did not complete"));
 }
 
 fn fetch_cached(

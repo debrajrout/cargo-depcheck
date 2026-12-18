@@ -282,6 +282,7 @@ dependencies = [
  "clap_complete",
  "clap_mangen",
  "colored",
+ "futures-util",
  "insta",
  "jiff",
  "jsonschema",

@@ -4,7 +4,7 @@ use std::pin::Pin;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use reqwest::Client;
 use semver::Version;
 use tame_index::index::{AsyncRemoteSparseIndex, FileLock};
@@ -62,7 +62,7 @@ pub struct Metadata {
     /// `pubtime` field, unlike the old crates.io JSON API's crate-level
     /// `updated_at`, which was bumped by yanks and metadata edits and
     /// couldn't distinguish "abandoned" from "stable and old."
-    pub updated_at: DateTime<Utc>,
+    pub updated_at: Timestamp,
     /// Every version of this crate that has been yanked.
     pub yanked_versions: Vec<Version>,
 }
@@ -288,12 +288,11 @@ fn to_metadata(krate: &IndexKrate) -> Result<Metadata> {
         .versions
         .iter()
         .filter_map(|v| v.pubtime.as_deref())
-        .filter_map(|t| DateTime::parse_from_rfc3339(t).ok())
-        .map(|t| t.with_timezone(&Utc))
+        .filter_map(|t| t.parse::<Timestamp>().ok())
         .max()
         // No publish-time data at all (older index entries can lack it):
         // treat as just published rather than penalizing for missing data.
-        .unwrap_or_else(Utc::now);
+        .unwrap_or_else(Timestamp::now);
 
     let yanked_versions = krate
         .versions
@@ -387,7 +386,7 @@ mod tests {
             newest_version: Version::new(2, 0, 0),
             max_stable_version: Some(Version::new(1, 5, 0)),
             stable_versions: vec![Version::new(1, 5, 0)],
-            updated_at: Utc::now(),
+            updated_at: Timestamp::now(),
             yanked_versions: Vec::new(),
         };
         assert_eq!(meta.latest_stable(), &Version::new(1, 5, 0));
@@ -399,7 +398,7 @@ mod tests {
             newest_version: Version::new(2, 0, 0),
             max_stable_version: None,
             stable_versions: Vec::new(),
-            updated_at: Utc::now(),
+            updated_at: Timestamp::now(),
             yanked_versions: Vec::new(),
         };
         assert_eq!(meta.latest_stable(), &Version::new(2, 0, 0));
@@ -411,7 +410,7 @@ mod tests {
             newest_version: Version::new(1, 0, 0),
             max_stable_version: None,
             stable_versions: Vec::new(),
-            updated_at: Utc::now(),
+            updated_at: Timestamp::now(),
             yanked_versions: vec![Version::new(0, 9, 0)],
         };
         assert!(meta.is_yanked(&Version::new(0, 9, 0)));
@@ -431,7 +430,7 @@ mod tests {
                 Version::new(1, 9, 0),
                 Version::new(2, 0, 0),
             ],
-            updated_at: Utc::now(),
+            updated_at: Timestamp::now(),
             yanked_versions: Vec::new(),
         };
         assert_eq!(
@@ -458,7 +457,7 @@ mod tests {
             .sort_by(|a, b| a.version.cmp(&b.version));
 
         let meta = to_metadata(&old_but_recent).unwrap();
-        assert_eq!(meta.updated_at.to_rfc3339(), "2026-01-01T00:00:00+00:00");
+        assert_eq!(meta.updated_at.to_string(), "2026-01-01T00:00:00Z");
     }
 
     #[test]

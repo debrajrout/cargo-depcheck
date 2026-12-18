@@ -1,6 +1,6 @@
 use anyhow::{Context, Result};
-use chrono::Utc;
 use clap::{CommandFactory, Parser};
+use jiff::Timestamp;
 
 mod advisories;
 mod analyze;
@@ -74,7 +74,7 @@ async fn main() -> Result<()> {
                 std::process::exit(2);
             }
         });
-    let now = Utc::now();
+    let now = Timestamp::now();
     let mut analysis = analyze::run(&args, machine_readable, now).await?;
     let delta = baseline.as_ref().map(|loaded| {
         baseline::warn_on_threshold_mismatch(loaded, analysis.threshold);

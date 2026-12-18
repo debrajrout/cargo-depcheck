@@ -11,7 +11,7 @@
 use std::collections::HashMap;
 use std::fmt::Write as _;
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 
 use crate::baseline::BaselineState;
 use crate::registry::Metadata;
@@ -34,7 +34,7 @@ const MAX_TABLE_ROWS: usize = 50;
 pub struct MarkdownReport<'a> {
     pub findings: &'a [Finding],
     pub meta_map: &'a HashMap<String, Metadata>,
-    pub now: DateTime<Utc>,
+    pub now: Timestamp,
     pub summary: &'a ReportSummary,
     pub threshold: f64,
     pub duplicates: &'a [JsonDuplicate],

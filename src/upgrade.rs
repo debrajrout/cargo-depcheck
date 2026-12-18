@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use anyhow::{bail, Context, Result};
-use chrono::Utc;
+use jiff::Timestamp;
 use semver::Version;
 
 use crate::analyze::{self, Analysis};
@@ -31,7 +31,7 @@ pub async fn run(mut args: Args, upgrade_args: &UpgradeArgs) -> Result<()> {
     // Even metadata resolution can rewrite a stale lockfile. Only the
     // explicit update commands inside the transaction may change it.
     args.locked = true;
-    let analysis = analyze::run(&args, false, Utc::now()).await?;
+    let analysis = analyze::run(&args, false, Timestamp::now()).await?;
     let lockfile = analysis.workspace_root.join("Cargo.lock");
     ensure_no_backup(&lockfile)?;
     if analysis.degraded {
@@ -526,7 +526,7 @@ mod tests {
             newest_version: versions.last().cloned().unwrap(),
             max_stable_version: versions.last().cloned(),
             stable_versions: versions,
-            updated_at: Utc::now(),
+            updated_at: Timestamp::now(),
             yanked_versions: Vec::new(),
         }
     }

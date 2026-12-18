@@ -55,7 +55,7 @@ rustsec = "0.33"
 semver = "1"
 
 # Date and time (for days-since-last-publish)
-chrono = { version = "0.4", features = ["serde"] }
+jiff = { version = "0.2", default-features = false, features = ["std"] }
 
 # Error handling
 anyhow = "1"

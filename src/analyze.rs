@@ -2,8 +2,8 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 
 use anyhow::{Context, Result};
-use chrono::{DateTime, Utc};
 use colored::Colorize;
+use jiff::Timestamp;
 use rustsec::Database;
 
 use crate::cli::{Args, FailOn};
@@ -43,7 +43,7 @@ impl Analysis {
     }
 }
 
-pub async fn run(args: &Args, machine_readable: bool, now: DateTime<Utc>) -> Result<Analysis> {
+pub async fn run(args: &Args, machine_readable: bool, now: Timestamp) -> Result<Analysis> {
     let quiet = args.quiet;
     if args.no_advisories && args.no_fetch {
         status_print(
@@ -85,7 +85,7 @@ pub async fn run(args: &Args, machine_readable: bool, now: DateTime<Utc>) -> Res
     let config = match config::load(
         package_metadata,
         &metadata.workspace_metadata,
-        now.date_naive(),
+        now.to_zoned(jiff::tz::TimeZone::UTC).date(),
     ) {
         Ok(config) => config,
         Err(err) => {

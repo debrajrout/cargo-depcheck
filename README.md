@@ -238,8 +238,9 @@ steps:
 ```
 
 The upload runs before `fail-on` can fail the job, so findings reach the
-Security tab either way. Every finding gets a sortable `security-severity`
-— including the ~65% of RustSec advisories that have no CVSS score.
+Security tab either way. SARIF uses repository-relative lockfile paths and
+puts CVSS severity on vulnerability rules when the score is available.
+Each result carries its dependency health score separately.
 
 **Comment the report on pull requests**, updating one comment instead of
 adding a new one on every push:

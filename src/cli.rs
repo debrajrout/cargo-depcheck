@@ -110,6 +110,10 @@ pub struct Args {
     #[arg(long, value_enum, env = "CARGO_DEPCHECK_FAIL_ON", global = true)]
     pub fail_on: Option<FailOn>,
 
+    /// Fail on RustSec vulnerabilities independently of health score. Unrated vulnerabilities always count.
+    #[arg(long, value_enum, global = true, conflicts_with = "no_advisories")]
+    pub fail_on_security: Option<SecurityLevel>,
+
     /// Control colored output. `auto` follows NO_COLOR / CLICOLOR_FORCE /
     /// terminal detection; an explicit choice here always wins.
     #[arg(long, value_enum, default_value = "auto", global = true)]
@@ -179,6 +183,15 @@ pub enum UtilityCommand {
     /// Print a man page (roff) to stdout
     #[command(hide = true)]
     Mangen,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, ValueEnum, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SecurityLevel {
+    Low,
+    Medium,
+    High,
+    Critical,
 }
 
 pub struct UpgradeArgs {

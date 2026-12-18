@@ -838,3 +838,18 @@ fn mangen_emits_roff_with_the_binary_name() {
         .stdout(predicate::str::contains("cargo\\-depcheck"))
         .stdout(predicate::str::contains("upgrade"));
 }
+
+#[test]
+fn security_gate_requires_advisories() {
+    depcheck()
+        .args([
+            "depcheck",
+            "--fail-on-security",
+            "critical",
+            "--no-advisories",
+            "--manifest-path",
+            NO_DEPS_MANIFEST,
+        ])
+        .assert()
+        .code(2);
+}

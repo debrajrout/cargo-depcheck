@@ -204,6 +204,33 @@ async fn main() -> Result<()> {
         critical,
         warnings,
     );
+    if code == 0
+        && analysis.fail_on_security.is_some_and(|minimum| {
+            analysis.baseline_findings().any(|f| {
+                if baseline
+                    .as_ref()
+                    .is_some_and(|b| b.classify(f) == baseline::BaselineState::Known)
+                {
+                    return false;
+                }
+                f.advisories.iter().any(|a| {
+                    let hit = a.metadata.informational.is_none()
+                        && advisories::meets_policy(a.severity(), minimum);
+                    if hit {
+                        eprintln!(
+                            "security policy failed for {} {} ({})",
+                            f.node.name,
+                            f.node.version,
+                            a.id()
+                        );
+                    }
+                    hit
+                })
+            })
+        })
+    {
+        std::process::exit(1);
+    }
     if code != 0 {
         std::process::exit(code);
     }

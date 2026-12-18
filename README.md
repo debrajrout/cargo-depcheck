@@ -444,3 +444,12 @@ fingerprint for Git, alternative registry and path sources. Workspace paths
 are relative to the workspace. External paths depend on the checkout location.
 Only crates.io packages receive crates.io metadata and RustSec matches.
 Older baseline entries without a source are assumed to come from crates.io.
+
+### Security policy
+
+Use `cargo depcheck --fail-on-security high` or set `fail_on_security = "high"`
+in the depcheck metadata table. Choose low, medium, high, or critical. This
+policy uses RustSec vulnerability severity independently of the health score,
+display threshold and top limit. It respects ignores and baseline comparisons.
+Unrated vulnerabilities trigger every level. Informational notices are excluded.
+The policy requires an available advisory database.

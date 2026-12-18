@@ -23,6 +23,7 @@ use crate::cli::FailOn;
 struct RawConfig {
     threshold: Option<f64>,
     fail_on: Option<String>,
+    fail_on_security: Option<crate::cli::SecurityLevel>,
     #[serde(default)]
     ignore: Vec<RawIgnoreEntry>,
 }
@@ -51,6 +52,7 @@ pub struct IgnoreEntry {
 pub struct Config {
     pub threshold: Option<f64>,
     pub fail_on: Option<FailOn>,
+    pub fail_on_security: Option<crate::cli::SecurityLevel>,
     pub ignores: Vec<IgnoreEntry>,
 }
 
@@ -89,6 +91,7 @@ pub fn load(
     Ok(Config {
         threshold: raw.threshold.map(validate_threshold).transpose()?,
         fail_on,
+        fail_on_security: raw.fail_on_security,
         ignores,
     })
 }

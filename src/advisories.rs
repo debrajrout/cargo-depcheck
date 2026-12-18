@@ -49,3 +49,29 @@ pub fn lookup(db: &Database, name: &str, version: &Version) -> Vec<Advisory> {
 
     db.query(&query).into_iter().cloned().collect()
 }
+
+pub fn meets_policy(
+    severity: Option<rustsec::advisory::Severity>,
+    minimum: crate::cli::SecurityLevel,
+) -> bool {
+    use crate::cli::SecurityLevel as Level;
+    use rustsec::advisory::Severity;
+    let level = match severity {
+        Some(Severity::Critical) => Level::Critical,
+        Some(Severity::High) => Level::High,
+        Some(Severity::Medium) => Level::Medium,
+        Some(Severity::Low) => Level::Low,
+        Some(Severity::None) | None => return true,
+    };
+    level >= minimum
+}
+
+#[test]
+fn security_gate_is_independent_of_health_score() {
+    use crate::cli::SecurityLevel as Level;
+    use rustsec::advisory::Severity;
+    assert!(meets_policy(Some(Severity::Critical), Level::Critical));
+    assert!(meets_policy(Some(Severity::High), Level::High));
+    assert!(!meets_policy(Some(Severity::Medium), Level::High));
+    assert!(meets_policy(None, Level::Critical));
+}

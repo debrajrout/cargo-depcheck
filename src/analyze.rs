@@ -15,6 +15,7 @@ pub struct Analysis {
     pub workspace_root: PathBuf,
     pub threshold: f64,
     pub fail_on: FailOn,
+    pub fail_on_security: Option<crate::cli::SecurityLevel>,
     pub meta_map: HashMap<String, Metadata>,
     pub unchecked: Vec<String>,
     pub db: Option<Database>,
@@ -38,7 +39,11 @@ impl Analysis {
         self.all_findings.iter().filter(|finding| {
             !self.ignored_names.contains(&finding.node.name)
                 && (score::rounded(finding.risk.total) >= self.threshold
-                    || finding.risk.level >= score::RiskLevel::Warn)
+                    || finding.risk.level >= score::RiskLevel::Warn
+                    || finding
+                        .advisories
+                        .iter()
+                        .any(|a| a.metadata.informational.is_none()))
         })
     }
 }
@@ -99,6 +104,11 @@ pub async fn run(args: &Args, machine_readable: bool, now: Timestamp) -> Result<
         .unwrap_or(score::DEFAULT_THRESHOLD);
     let fail_on = args.fail_on.or(config.fail_on).unwrap_or(FailOn::None);
 
+    let fail_on_security = args.fail_on_security.or(config.fail_on_security);
+    if fail_on_security.is_some() && args.no_advisories {
+        eprintln!("error: security policy requires advisory checks");
+        std::process::exit(2);
+    }
     let mut ignore: HashSet<String> = args.ignore.iter().cloned().collect();
     let mut ignored_with_reason: Vec<(String, Option<String>)> =
         ignore.iter().map(|name| (name.clone(), None)).collect();
@@ -192,7 +202,7 @@ pub async fn run(args: &Args, machine_readable: bool, now: Timestamp) -> Result<
             Ok(database) => (Some(database), false),
             Err(err) => {
                 eprintln!("error: failed to load the RustSec advisory database: {err:#}");
-                if !args.allow_incomplete {
+                if !args.allow_incomplete || fail_on_security.is_some() {
                     std::process::exit(3);
                 }
                 status_print(
@@ -282,6 +292,7 @@ pub async fn run(args: &Args, machine_readable: bool, now: Timestamp) -> Result<
         workspace_root,
         threshold,
         fail_on,
+        fail_on_security,
         meta_map,
         unchecked,
         db,

@@ -283,7 +283,11 @@ pub fn summarize(
             RiskLevel::Critical => summary.critical += 1,
             RiskLevel::Warn => summary.warnings += 1,
             RiskLevel::Low
-                if finding.node.is_registry() && !meta_map.contains_key(&finding.node.name) =>
+                if finding.node.is_registry()
+                    && meta_map
+                        .get(&finding.node.name)
+                        .and_then(|meta| meta.updated_at)
+                        .is_none() =>
             {
                 summary.unknown += 1;
             }
@@ -874,9 +878,12 @@ pub(crate) fn reason_lines(
             lines.push(line);
         }
 
-        let days = now.duration_since(meta.updated_at).as_secs() / 86400;
-        if risk.maintenance > 0.0 {
-            lines.push(maintenance_line(days));
+        match meta.updated_at {
+            None => lines.push("publication date unknown; maintenance age unchecked".into()),
+            Some(published) if risk.maintenance > 0.0 => lines.push(maintenance_line(
+                now.duration_since(published).as_secs() / 86400,
+            )),
+            _ => {}
         }
     } else if node.is_registry() {
         lines.push("registry metadata unavailable; version and publish health unchecked".into());
@@ -1000,7 +1007,7 @@ mod tests {
                     newest_version: Version::new(1, 0, 0),
                     max_stable_version: Some(Version::new(1, 0, 0)),
                     stable_versions: vec![Version::new(1, 0, 0)],
-                    updated_at: now,
+                    updated_at: Some(now),
                     yanked_versions: Vec::new(),
                 },
             );
@@ -1058,7 +1065,7 @@ mod tests {
                 newest_version: Version::new(1, 0, 0),
                 max_stable_version: Some(Version::new(1, 0, 0)),
                 stable_versions: vec![Version::new(1, 0, 0)],
-                updated_at: now,
+                updated_at: Some(now),
                 yanked_versions: Vec::new(),
             },
         );
@@ -1370,7 +1377,7 @@ mod tests {
                 newest_version: Version::new(3, 0, 0),
                 max_stable_version: Some(Version::new(3, 0, 0)),
                 stable_versions: vec![Version::new(3, 0, 0)],
-                updated_at: now - jiff::SignedDuration::from_secs(730 * 86400),
+                updated_at: Some(now - jiff::SignedDuration::from_secs(730 * 86400)),
                 yanked_versions: Vec::new(),
             },
         );
@@ -1380,7 +1387,7 @@ mod tests {
                 newest_version: Version::new(1, 40, 0),
                 max_stable_version: Some(Version::new(1, 40, 0)),
                 stable_versions: vec![Version::new(1, 40, 0)],
-                updated_at: now - jiff::SignedDuration::from_secs(10 * 86400),
+                updated_at: Some(now - jiff::SignedDuration::from_secs(10 * 86400)),
                 yanked_versions: Vec::new(),
             },
         );
@@ -1390,7 +1397,7 @@ mod tests {
                 newest_version: Version::new(0, 2, 189),
                 max_stable_version: Some(Version::new(0, 2, 189)),
                 stable_versions: vec![Version::new(0, 2, 189)],
-                updated_at: now - jiff::SignedDuration::from_secs(20 * 86400),
+                updated_at: Some(now - jiff::SignedDuration::from_secs(20 * 86400)),
                 yanked_versions: Vec::new(),
             },
         );

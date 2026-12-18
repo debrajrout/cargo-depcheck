@@ -71,7 +71,8 @@ pub fn compute(
         .map(|m| version_lag_points(&node.version, m.latest_stable()))
         .unwrap_or(0.0);
     let maintenance = meta
-        .map(|m| maintenance_points(now.duration_since(m.updated_at).as_secs() / 86400))
+        .and_then(|m| m.updated_at)
+        .map(|published| maintenance_points(now.duration_since(published).as_secs() / 86400))
         .unwrap_or(0.0);
     let graph_multiplier = graph_multiplier(node.transitive_dependent_count);
 
@@ -504,7 +505,7 @@ mod tests {
             newest_version: Version::new(2, 0, 0),
             max_stable_version: Some(Version::new(2, 0, 0)),
             stable_versions: vec![Version::new(2, 0, 0)],
-            updated_at: Timestamp::now(),
+            updated_at: Some(Timestamp::now()),
             yanked_versions: vec![Version::new(1, 0, 0)],
         };
         let now = Timestamp::now();
@@ -521,7 +522,7 @@ mod tests {
             newest_version: Version::new(2, 0, 0),
             max_stable_version: Some(Version::new(2, 0, 0)),
             stable_versions: vec![Version::new(2, 0, 0)],
-            updated_at: Timestamp::now(),
+            updated_at: Some(Timestamp::now()),
             yanked_versions: vec![Version::new(1, 0, 0)],
         };
         let now = Timestamp::now();

@@ -531,7 +531,7 @@ mod tests {
             newest_version: versions.last().cloned().unwrap(),
             max_stable_version: versions.last().cloned(),
             stable_versions: versions,
-            updated_at: Timestamp::now(),
+            updated_at: Some(Timestamp::now()),
             yanked_versions: Vec::new(),
         }
     }

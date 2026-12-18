@@ -230,9 +230,9 @@ impl Explanation {
             None => "not a registry crate; no published versions to compare".to_string(),
         };
 
-        let maintenance_detail = match meta {
-            Some(meta) => {
-                let days = now.duration_since(meta.updated_at).as_secs() / 86400;
+        let maintenance_detail = match meta.and_then(|m| m.updated_at) {
+            Some(published) => {
+                let days = now.duration_since(published).as_secs() / 86400;
                 format!("latest release across all versions published {days} days ago")
             }
             None => "no publish history available".to_string(),
@@ -631,7 +631,7 @@ mod tests {
             newest_version: latest.clone(),
             max_stable_version: Some(latest),
             stable_versions: stable,
-            updated_at: now - jiff::SignedDuration::from_secs(days_old * 86400),
+            updated_at: Some(now - jiff::SignedDuration::from_secs(days_old * 86400)),
             yanked_versions: Vec::new(),
         }
     }

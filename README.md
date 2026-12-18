@@ -204,7 +204,7 @@ healthy. Path and git dependencies are counted separately as not applicable.
 
 ### GitHub Action
 
-Downloads a prebuilt binary — no source build in your CI:
+Verifies the prebuilt archive against the release SHA-256 checksum before extraction and checks the binary version. The checksum shares the release trust boundary. Downloads a prebuilt binary — no source build in your CI:
 
 ```yaml
 - uses: debrajrout/cargo-depcheck@v1

@@ -59,9 +59,9 @@ pub async fn run(mut args: Args, upgrade_args: &UpgradeArgs) -> Result<()> {
             "  {} {} → {}  (score {})",
             candidate.name, candidate.from, candidate.to, candidate.score
         );
-        match preflight(&runner, &manifest, &candidate) {
-            Ok(()) => validated.push(candidate),
-            Err(err) => {
+        match preflight(&runner, &manifest, &candidate).context(crate::Failure::Upgrade)? {
+            None => validated.push(candidate),
+            Some(err) => {
                 println!(
                     "    skipped: Cargo.toml constraints prevent this lockfile-only update ({err})"
                 );
@@ -287,13 +287,27 @@ impl CargoRunner for SystemCargo {
     }
 }
 
-fn preflight(runner: &dyn CargoRunner, manifest: &Path, candidate: &Candidate) -> Result<()> {
+fn preflight(
+    runner: &dyn CargoRunner,
+    manifest: &Path,
+    candidate: &Candidate,
+) -> Result<Option<String>> {
     let output = runner.update(manifest, candidate, true)?;
     if output.status.success() {
-        Ok(())
+        return Ok(None);
+    }
+    classify_preflight(&String::from_utf8_lossy(&output.stderr))
+}
+
+fn classify_preflight(stderr: &str) -> Result<Option<String>> {
+    // Cargo has no structured error format for update. Only recognized
+    // dependency constraints are safe to skip during preflight.
+    if stderr.contains("failed to select a version for")
+        || stderr.contains("failed to select a version that matches")
+    {
+        Ok(Some(concise_error(stderr)))
     } else {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        bail!("{}", concise_error(&stderr))
+        bail!("cargo update --dry-run failed: {}", concise_error(stderr))
     }
 }
 
@@ -585,6 +599,16 @@ version = "2.0.0"
     #[test]
     fn duplicate_package_specs_include_the_resolved_version() {
         assert_eq!(candidate().spec(), "demo@1.0.0");
+    }
+
+    #[test]
+    fn operational_preflight_errors_are_not_reported_as_manifest_constraints() {
+        assert!(classify_preflight("error: failed to download config.json").is_err());
+        assert!(
+            classify_preflight("error: failed to select a version for demo")
+                .unwrap()
+                .is_some()
+        );
     }
 
     #[test]

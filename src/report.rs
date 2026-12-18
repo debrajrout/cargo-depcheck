@@ -1079,6 +1079,32 @@ mod tests {
     }
 
     #[test]
+    fn non_registry_package_cannot_inherit_registry_data() {
+        let (_, map, now, _) = sample_report();
+        let mut local = test_finding("tokio", true, RiskLevel::Low, 0.0);
+        local.node.source = "path:local".into();
+        let mut upstream = local.clone();
+        upstream.node.source = "crates.io".into();
+        upstream.node.version = Version::new(2, 0, 0);
+        assert!(upstream.node.registry_metadata(&map).is_some());
+        assert!(local.node.registry_metadata(&map).is_none());
+        assert!(json_finding(&local, &map, now)
+            .reasons
+            .iter()
+            .any(|line| line.contains("not applicable")));
+        assert!(duplicate_groups(&[local, upstream]).is_empty());
+    }
+
+    #[test]
+    fn unknown_publication_date_cannot_count_as_healthy() {
+        let (_, mut map, _, _) = sample_report();
+        map.get_mut("tokio").unwrap().updated_at = None;
+        let item = test_finding("tokio", true, RiskLevel::Low, 0.0);
+        let summary = summarize(&[item], &map, 0, false);
+        assert_eq!((summary.healthy, summary.unknown), (0, 1));
+    }
+
+    #[test]
     fn duplicate_groups_require_distinct_versions() {
         let same_version = vec![
             test_finding("same-name", false, RiskLevel::Low, 0.0),

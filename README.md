@@ -190,13 +190,13 @@ cargo depcheck --fail-on critical
 
 | Exit code | Meaning |
 |-----------|---------|
-| `0` | Clean, or nothing reached your `--fail-on` level |
-| `1` | Something at or above `--fail-on` was found |
+| `0` | The scan passed the configured policies |
+| `1` | A health or security policy failed |
 | `2` | Usage error (bad flag, bad config) |
-| 3 | Incomplete data or unmet advisory freshness requirement |
-| 4 | Analysis, Cargo metadata, or report I/O failed |
-| 5 | Upgrade or verification failed |
-| 6 | An existing backup or failed rollback requires recovery |
+| `3` | Incomplete data or unmet advisory freshness requirement |
+| `4` | Analysis, Cargo metadata, or report I/O failed |
+| `5` | Upgrade or verification failed |
+| `6` | An existing backup or failed rollback requires recovery |
 
 First run needs network (the crates.io sparse index and the RustSec
 advisory DB). Both land in the caches `cargo` already uses, so later runs
@@ -205,9 +205,26 @@ both caches already hold. Any registry dependency not yet cached is reported
 as unknown and marks the run incomplete rather than being quietly assumed
 healthy. Path and git dependencies are counted separately as not applicable.
 
+### Security policy
+
+Use `cargo depcheck --fail-on-security high` or set `fail_on_security = "high"`
+in the depcheck metadata table. Choose low, medium, high, or critical. This
+policy uses RustSec vulnerability severity independently of the health score,
+display threshold and top limit. It respects ignores and baseline comparisons.
+Unrated vulnerabilities trigger every level. Informational notices are excluded.
+The policy requires an available advisory database.
+
+Use `--max-advisory-age-hours 48` to require a RustSec commit from the last
+48 hours. The check uses the database commit time. A fresh fetch of an older
+commit can still fail. An unknown or excessive age exits 3 even when incomplete
+results are allowed. JSON reports include `advisory_db_age_seconds`.
+
 ### GitHub Action
 
-Verifies the prebuilt archive against the release SHA-256 checksum before extraction and checks the binary version. The checksum shares the release trust boundary. Downloads a prebuilt binary — no source build in your CI:
+The Action downloads a prebuilt binary and checks its SHA-256 digest before
+extraction. It also verifies the binary version. The digest comes from the
+same release, so it detects corruption but cannot independently verify the
+publisher.
 
 ```yaml
 - uses: debrajrout/cargo-depcheck@v1
@@ -340,6 +357,8 @@ Run `cargo depcheck --help` for the version installed on your machine.
 | `--threshold N` | Display crates scoring ≥ N (0–100, default 40). CI still evaluates hidden warnings. |
 | `--top N` | Display only the N highest-scoring crates; does not weaken `--fail-on` |
 | `--ignore CRATE` | Skip a crate — repeat for multiple |
+| `--fail-on-security LEVEL` | Fail on low, medium, high or critical vulnerabilities and above |
+| `--max-advisory-age-hours N` | Require a RustSec commit within the last N hours |
 | `--fail-on LEVEL` | Exit non-zero at `none` \| `warn` \| `critical` (default: `none`) |
 | `--baseline PATH` | Compare against a stored report; `--fail-on` sees only new findings |
 | `--write-baseline PATH` | Write this run's report for a later `--baseline` to compare against |
@@ -367,8 +386,15 @@ stored report still makes sense when you read it back later. Schema 3
 introduced exclusive `notices`, `not_applicable`, and `ignored` summary
 buckets and reserved `healthy` for checked dependencies whose score is zero;
 schema 4 adds an optional per-finding `baseline` field (`"new"` or `"known"`)
-that appears only when a run compared against `--baseline`, so a report
-produced without one is byte-identical to schema 3.
+that appears only when a run compared against `--baseline`.
+
+### Source identity
+
+JSON schema 5 identifies crates.io packages explicitly and uses a SHA-256
+fingerprint for Git, alternative registry and path sources. Workspace paths
+are relative to the workspace. External paths depend on the checkout location.
+Only crates.io packages receive crates.io metadata and RustSec matches.
+Older baseline entries without a source are assumed to come from crates.io.
 
 <details>
 <summary><b>Shell completions and man page</b></summary>
@@ -440,25 +466,3 @@ your project, that's a bug report worth filing.
 ## License
 
 Dual-licensed under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE).
-
-### Source identity
-
-JSON schema 5 identifies crates.io packages explicitly and uses a SHA-256
-fingerprint for Git, alternative registry and path sources. Workspace paths
-are relative to the workspace. External paths depend on the checkout location.
-Only crates.io packages receive crates.io metadata and RustSec matches.
-Older baseline entries without a source are assumed to come from crates.io.
-
-### Security policy
-
-Use `cargo depcheck --fail-on-security high` or set `fail_on_security = "high"`
-in the depcheck metadata table. Choose low, medium, high, or critical. This
-policy uses RustSec vulnerability severity independently of the health score,
-display threshold and top limit. It respects ignores and baseline comparisons.
-Unrated vulnerabilities trigger every level. Informational notices are excluded.
-The policy requires an available advisory database.
-
-Use --max-advisory-age-hours 48 to require a RustSec commit from the last
-48 hours. The check uses the database commit time. A fresh fetch of an older
-commit can still fail. An unknown or excessive age exits 3 even when incomplete
-results are allowed. JSON reports include advisory_db_age_seconds.

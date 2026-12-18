@@ -141,11 +141,12 @@ Score drift alone never counts as new: maintenance points grow every day a
 crate isn't republished, so matching on exact scores would report every
 untouched dependency as new on the next run.
 
-The baseline file is an ordinary JSON report, so any report you've already
-archived works as one. Write it at the same `--threshold` you gate on — a
-mismatch is warned about, since a baseline can only contain what its own run
-reported. `--top` is refused with `--write-baseline`, because a truncated
-baseline would report everything it omitted as new next time.
+Use `--write-baseline` to save a JSON report that includes every warning and
+critical finding, even when the display threshold hides them. Keep the same
+threshold between runs to compare lower-scoring notices consistently.
+Recreate older baselines if they omitted warnings. `--top` cannot be combined
+with `--write-baseline`. Incomplete scans leave any existing baseline intact
+and return exit code 3 when asked to write one, even with `--allow-incomplete`.
 
 ## Apply safe lockfile upgrades
 
@@ -157,14 +158,20 @@ cargo depcheck upgrade --compatible --dry-run
 cargo depcheck upgrade --compatible
 ```
 
-The dry run asks Cargo to validate every exact `name@current → target` update
-and does not write `Cargo.lock`. A real run:
+Both commands require an existing, up-to-date `Cargo.lock`. If Cargo reports a
+missing or stale lockfile, resolve and review the changes separately before
+retrying. A dry run validates each proposed update without writing the lockfile.
+A real run takes the following steps.
 
-- considers non-ignored registry findings visible at the configured threshold;
-- allows compatible security and yanked-version fixes, regardless of severity;
-- changes `Cargo.lock` only — never `Cargo.toml`;
-- runs `cargo check --workspace`; and
-- restores the original lockfile if an update or verification fails.
+1. Select compatible updates for visible, non-ignored registry findings.
+2. Back up `Cargo.lock` and apply the updates without editing `Cargo.toml`.
+3. Run `cargo check --workspace --locked`.
+4. Restore the original lockfile if an update or verification fails.
+
+If an upgrade is interrupted or recovery fails, check for a running upgrade
+before comparing `Cargo.lock` with `Cargo.lock.cargo-depcheck.bak`. Keep the
+backup until you have verified or restored the lockfile. Its presence blocks
+another upgrade.
 
 Cargo's compatibility rules are followed exactly: `1.x` stays on the same
 major, `0.y` stays on the same minor, and `0.0.z` does not move automatically.
@@ -183,10 +190,13 @@ cargo depcheck --fail-on critical
 
 | Exit code | Meaning |
 |-----------|---------|
-| `0` | Clean, or nothing reached your `--fail-on` level |
-| `1` | Something at or above `--fail-on` was found |
+| `0` | The scan passed the configured policies |
+| `1` | A health or security policy failed |
 | `2` | Usage error (bad flag, bad config) |
-| `3` | Registry or advisory data was incomplete (`--allow-incomplete` to allow) |
+| `3` | Incomplete data or unmet advisory freshness requirement |
+| `4` | Analysis, Cargo metadata, or report I/O failed |
+| `5` | Upgrade or verification failed |
+| `6` | An existing backup or failed rollback requires recovery |
 
 First run needs network (the crates.io sparse index and the RustSec
 advisory DB). Both land in the caches `cargo` already uses, so later runs
@@ -195,9 +205,26 @@ both caches already hold. Any registry dependency not yet cached is reported
 as unknown and marks the run incomplete rather than being quietly assumed
 healthy. Path and git dependencies are counted separately as not applicable.
 
+### Security policy
+
+Use `cargo depcheck --fail-on-security high` or set `fail_on_security = "high"`
+in the depcheck metadata table. Choose low, medium, high, or critical. This
+policy uses RustSec vulnerability severity independently of the health score,
+display threshold and top limit. It respects ignores and baseline comparisons.
+Unrated vulnerabilities trigger every level. Informational notices are excluded.
+The policy requires an available advisory database.
+
+Use `--max-advisory-age-hours 48` to require a RustSec commit from the last
+48 hours. The check uses the database commit time. A fresh fetch of an older
+commit can still fail. An unknown or excessive age exits 3 even when incomplete
+results are allowed. JSON reports include `advisory_db_age_seconds`.
+
 ### GitHub Action
 
-Downloads a prebuilt binary — no source build in your CI:
+The Action downloads a prebuilt binary and checks its SHA-256 digest before
+extraction. It also verifies the binary version. The digest comes from the
+same release, so it detects corruption but cannot independently verify the
+publisher.
 
 ```yaml
 - uses: debrajrout/cargo-depcheck@v1
@@ -231,8 +258,9 @@ steps:
 ```
 
 The upload runs before `fail-on` can fail the job, so findings reach the
-Security tab either way. Every finding gets a sortable `security-severity`
-— including the ~65% of RustSec advisories that have no CVSS score.
+Security tab either way. SARIF uses repository-relative lockfile paths and
+puts CVSS severity on vulnerability rules when the score is available.
+Each result carries its dependency health score separately.
 
 **Comment the report on pull requests**, updating one comment instead of
 adding a new one on every push:
@@ -326,9 +354,11 @@ Run `cargo depcheck --help` for the version installed on your machine.
 
 | Flag | What it does |
 |------|--------------|
-| `--threshold N` | Display crates scoring ≥ N (default: 40); does not weaken `--fail-on` |
+| `--threshold N` | Display crates scoring ≥ N (0–100, default 40). CI still evaluates hidden warnings. |
 | `--top N` | Display only the N highest-scoring crates; does not weaken `--fail-on` |
 | `--ignore CRATE` | Skip a crate — repeat for multiple |
+| `--fail-on-security LEVEL` | Fail on low, medium, high or critical vulnerabilities and above |
+| `--max-advisory-age-hours N` | Require a RustSec commit within the last N hours |
 | `--fail-on LEVEL` | Exit non-zero at `none` \| `warn` \| `critical` (default: `none`) |
 | `--baseline PATH` | Compare against a stored report; `--fail-on` sees only new findings |
 | `--write-baseline PATH` | Write this run's report for a later `--baseline` to compare against |
@@ -338,7 +368,7 @@ Run `cargo depcheck --help` for the version installed on your machine.
 | `--manifest-path PATH` | Point at another project |
 | `--color WHEN` | `auto` \| `always` \| `never` (respects `NO_COLOR`) |
 | `--offline` | Local caches only, no network at all (implies the cached advisory DB) |
-| `--locked` / `--frozen` | Require an up-to-date `Cargo.lock` |
+| `--locked` / `--frozen` | Require an up-to-date `Cargo.lock`. Frozen mode also requires offline operation. |
 | `--no-advisories` | Skip RustSec — version and maintenance only |
 | `--no-fetch` | Use the cached advisory DB, no git pull |
 | `--allow-incomplete` | Exit 0 even if some crates couldn't be checked |
@@ -350,14 +380,21 @@ the per-command options. The upgrade command is intentionally local and
 human-focused; the GitHub Action continues to analyze without modifying a
 checkout.
 
-`--json` output carries `schema_version` (currently `4`) plus
+`--json` output carries `schema_version` (currently `5`) plus
 `tool_version`, `generated_at`, `project`, and `advisory_db_commit`, so a
 stored report still makes sense when you read it back later. Schema 3
 introduced exclusive `notices`, `not_applicable`, and `ignored` summary
 buckets and reserved `healthy` for checked dependencies whose score is zero;
 schema 4 adds an optional per-finding `baseline` field (`"new"` or `"known"`)
-that appears only when a run compared against `--baseline`, so a report
-produced without one is byte-identical to schema 3.
+that appears only when a run compared against `--baseline`.
+
+### Source identity
+
+JSON schema 5 identifies crates.io packages explicitly and uses a SHA-256
+fingerprint for Git, alternative registry and path sources. Workspace paths
+are relative to the workspace. External paths depend on the checkout location.
+Only crates.io packages receive crates.io metadata and RustSec matches.
+Older baseline entries without a source are assumed to come from crates.io.
 
 <details>
 <summary><b>Shell completions and man page</b></summary>

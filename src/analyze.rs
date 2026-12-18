@@ -2,8 +2,8 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 
 use anyhow::{Context, Result};
-use chrono::{DateTime, Utc};
 use colored::Colorize;
+use jiff::Timestamp;
 use rustsec::Database;
 
 use crate::cli::{Args, FailOn};
@@ -15,6 +15,7 @@ pub struct Analysis {
     pub workspace_root: PathBuf,
     pub threshold: f64,
     pub fail_on: FailOn,
+    pub fail_on_security: Option<crate::cli::SecurityLevel>,
     pub meta_map: HashMap<String, Metadata>,
     pub unchecked: Vec<String>,
     pub db: Option<Database>,
@@ -32,7 +33,22 @@ pub struct Analysis {
     pub degraded: bool,
 }
 
-pub async fn run(args: &Args, machine_readable: bool, now: DateTime<Utc>) -> Result<Analysis> {
+impl Analysis {
+    // Baseline creation and comparison must use exactly the same population.
+    pub fn baseline_findings(&self) -> impl Iterator<Item = &report::Finding> {
+        self.all_findings.iter().filter(|finding| {
+            !self.ignored_names.contains(&finding.node.name)
+                && (score::rounded(finding.risk.total) >= self.threshold
+                    || finding.risk.level >= score::RiskLevel::Warn
+                    || finding
+                        .advisories
+                        .iter()
+                        .any(|a| a.metadata.informational.is_none()))
+        })
+    }
+}
+
+pub async fn run(args: &Args, machine_readable: bool, now: Timestamp) -> Result<Analysis> {
     let quiet = args.quiet;
     if args.no_advisories && args.no_fetch {
         status_print(
@@ -74,7 +90,7 @@ pub async fn run(args: &Args, machine_readable: bool, now: DateTime<Utc>) -> Res
     let config = match config::load(
         package_metadata,
         &metadata.workspace_metadata,
-        now.date_naive(),
+        now.to_zoned(jiff::tz::TimeZone::UTC).date(),
     ) {
         Ok(config) => config,
         Err(err) => {
@@ -88,6 +104,11 @@ pub async fn run(args: &Args, machine_readable: bool, now: DateTime<Utc>) -> Res
         .unwrap_or(score::DEFAULT_THRESHOLD);
     let fail_on = args.fail_on.or(config.fail_on).unwrap_or(FailOn::None);
 
+    let fail_on_security = args.fail_on_security.or(config.fail_on_security);
+    if fail_on_security.is_some() && args.no_advisories {
+        eprintln!("error: security policy requires advisory checks");
+        std::process::exit(2);
+    }
     let mut ignore: HashSet<String> = args.ignore.iter().cloned().collect();
     let mut ignored_with_reason: Vec<(String, Option<String>)> =
         ignore.iter().map(|name| (name.clone(), None)).collect();
@@ -140,7 +161,7 @@ pub async fn run(args: &Args, machine_readable: bool, now: DateTime<Utc>) -> Res
     };
     let unique_names: BTreeSet<String> = nodes
         .iter()
-        .filter(|n| n.is_registry)
+        .filter(|n| n.is_registry())
         .map(|n| n.name.clone())
         .collect();
     let attempted = unique_names.len();
@@ -181,7 +202,7 @@ pub async fn run(args: &Args, machine_readable: bool, now: DateTime<Utc>) -> Res
             Ok(database) => (Some(database), false),
             Err(err) => {
                 eprintln!("error: failed to load the RustSec advisory database: {err:#}");
-                if !args.allow_incomplete {
+                if !args.allow_incomplete || fail_on_security.is_some() {
                     std::process::exit(3);
                 }
                 status_print(
@@ -196,6 +217,13 @@ pub async fn run(args: &Args, machine_readable: bool, now: DateTime<Utc>) -> Res
             }
         },
     };
+    if let Some(hours) = args.max_advisory_age_hours {
+        let age = db.as_ref().and_then(|db| advisories::age_seconds(db, now));
+        if !advisories::fresh(age, hours) {
+            eprintln!("error: RustSec commit age is unknown or exceeds {hours} hours. Refresh the database and check your clock.");
+            std::process::exit(3);
+        }
+    }
     let degraded = !unchecked.is_empty() || advisory_degraded;
 
     let all_findings: Vec<report::Finding> = nodes
@@ -203,9 +231,15 @@ pub async fn run(args: &Args, machine_readable: bool, now: DateTime<Utc>) -> Res
         .map(|node| {
             let node_advisories = db
                 .as_ref()
+                .filter(|_| node.is_registry())
                 .map(|database| advisories::lookup(database, &node.name, &node.version))
                 .unwrap_or_default();
-            let risk = score::compute(&node, meta_map.get(&node.name), &node_advisories, now);
+            let risk = score::compute(
+                &node,
+                node.registry_metadata(&meta_map),
+                &node_advisories,
+                now,
+            );
             report::Finding {
                 node,
                 risk,
@@ -265,6 +299,7 @@ pub async fn run(args: &Args, machine_readable: bool, now: DateTime<Utc>) -> Res
         workspace_root,
         threshold,
         fail_on,
+        fail_on_security,
         meta_map,
         unchecked,
         db,

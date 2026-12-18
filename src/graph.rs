@@ -19,14 +19,53 @@ pub struct DependencyNode {
     /// `dependent_count` alone understates impact for a crate whose direct
     /// dependents are themselves widely depended upon further up the tree.
     pub transitive_dependent_count: usize,
-    /// True if this package is published on crates.io. Git and path
-    /// dependencies never have crates.io metadata, so callers must not
-    /// treat their absence as a fetch failure.
-    pub is_registry: bool,
+    /// Public source label or opaque identifier for a non-crates.io origin.
+    pub source: String,
     /// How this crate is used. `Normal` if it ships with the built crate
     /// (via any path); otherwise the strongest reason it appears at all —
     /// see `NodeKind`'s ordering.
     pub kind: NodeKind,
+}
+
+impl DependencyNode {
+    pub fn is_registry(&self) -> bool {
+        self.source == "crates.io"
+    }
+    pub fn registry_metadata<'a>(
+        &self,
+        map: &'a HashMap<String, crate::registry::Metadata>,
+    ) -> Option<&'a crate::registry::Metadata> {
+        if self.is_registry() {
+            map.get(&self.name)
+        } else {
+            None
+        }
+    }
+}
+
+// Keep credentials and absolute private registry URLs out of reports.
+fn source_identity(pkg: &cargo_metadata::Package, metadata: &cargo_metadata::Metadata) -> String {
+    use sha2::{Digest, Sha256};
+    let (kind, identity) = match &pkg.source {
+        Some(s) if s.is_crates_io() => return "crates.io".into(),
+        Some(s) => (
+            if s.repr.starts_with("git+") {
+                "git"
+            } else {
+                "registry"
+            },
+            s.repr.clone(),
+        ),
+        None => (
+            "path",
+            pkg.manifest_path
+                .strip_prefix(&metadata.workspace_root)
+                .unwrap_or(&pkg.manifest_path)
+                .as_str()
+                .replace('\\', "/"),
+        ),
+    };
+    format!("{kind}:{:x}", Sha256::digest(identity.as_bytes()))
 }
 
 /// Why a dependency appears in the graph. A single crate can be pulled in
@@ -404,7 +443,7 @@ pub fn from_metadata(
                 depth,
                 dependent_count: parents.get(&n.id).map_or(0, |v| v.len()),
                 transitive_dependent_count: transitive_dependents.get(&n.id).copied().unwrap_or(0),
-                is_registry: pkg.source.as_ref().is_some_and(|s| s.is_crates_io()),
+                source: source_identity(pkg, metadata),
                 kind: kind_map.get(&n.id).copied().unwrap_or(NodeKind::Normal),
             })
         })

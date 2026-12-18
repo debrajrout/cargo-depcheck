@@ -83,7 +83,7 @@ pub struct Baseline {
     /// a lower threshold surfaces crates it never had a chance to record —
     /// worth warning about rather than reporting as a pile of new findings.
     pub threshold: Option<f64>,
-    entries: HashMap<(String, String), Entry>,
+    entries: HashMap<(String, String, String), Entry>,
 }
 
 #[derive(Debug)]
@@ -105,18 +105,21 @@ struct BaselineFile {
     generated_at: Option<String>,
     #[serde(default)]
     summary: Option<BaselineSummary>,
-    #[serde(default)]
     findings: Vec<BaselineFinding>,
 }
 
 #[derive(Deserialize)]
 struct BaselineSummary {
     #[serde(default)]
+    degraded: bool,
+    #[serde(default)]
     threshold: Option<f64>,
 }
 
 #[derive(Deserialize)]
 struct BaselineFinding {
+    #[serde(default)]
+    source: Option<String>,
     name: String,
     version: String,
     #[serde(default)]
@@ -148,16 +151,42 @@ pub fn load(path: &Path) -> Result<Baseline> {
         }
     }
 
-    let mut entries: HashMap<(String, String), Entry> = HashMap::new();
+    if let Some(summary) = &parsed.summary {
+        anyhow::ensure!(
+            !summary.degraded,
+            "baseline {} contains incomplete data",
+            path.display()
+        );
+        if let Some(threshold) = summary.threshold {
+            crate::config::validate_threshold(threshold)?;
+        }
+    }
+    let mut entries: HashMap<(String, String, String), Entry> = HashMap::new();
     for finding in parsed.findings {
+        anyhow::ensure!(
+            !finding.name.trim().is_empty(),
+            "baseline has an empty crate name"
+        );
+        semver::Version::parse(&finding.version)
+            .with_context(|| format!("invalid version in baseline for {}", finding.name))?;
+        let level = finding
+            .level
+            .as_deref()
+            .map(|value| {
+                parse_level(value).with_context(|| format!("invalid baseline level {value:?}"))
+            })
+            .transpose()?;
         let entry = entries
-            .entry((finding.name, finding.version))
+            .entry((
+                finding.name,
+                finding.version,
+                finding.source.unwrap_or_else(|| "crates.io".into()),
+            ))
             .or_insert_with(|| Entry {
                 level: None,
                 advisories: BTreeSet::new(),
             });
         entry.advisories.extend(finding.advisories);
-        let level = finding.level.as_deref().and_then(parse_level);
         // A duplicated key can only come from a hand-edited or merged
         // baseline; keep the worst level recorded for it rather than whichever
         // entry happened to be last.
@@ -204,7 +233,11 @@ fn parse_level(level: &str) -> Option<RiskLevel> {
 
 impl Baseline {
     pub fn classify(&self, finding: &Finding) -> BaselineState {
-        let key = (finding.node.name.clone(), finding.node.version.to_string());
+        let key = (
+            finding.node.name.clone(),
+            finding.node.version.to_string(),
+            finding.node.source.clone(),
+        );
         let Some(entry) = self.entries.get(&key) else {
             return BaselineState::New(NewReason::NotInBaseline);
         };
@@ -334,7 +367,7 @@ mod tests {
                 depth: 1,
                 dependent_count: 0,
                 transitive_dependent_count: 0,
-                is_registry: true,
+                source: "crates.io".into(),
                 kind: NodeKind::Normal,
             },
             risk: RiskScore {
@@ -374,6 +407,17 @@ mod tests {
         let baseline = baseline_from(ONE_WARN);
         let state = baseline.classify(&finding("wasi", "0.11.1", RiskLevel::Warn, 52.8));
         assert_eq!(state, BaselineState::Known);
+    }
+
+    #[test]
+    fn identical_name_and_version_from_another_source_is_new() {
+        let baseline = baseline_from(ONE_WARN);
+        let mut other = finding("wasi", "0.11.1", RiskLevel::Warn, 46.4);
+        other.node.source = "git:fork".into();
+        assert_eq!(
+            baseline.classify(&other),
+            BaselineState::New(NewReason::NotInBaseline)
+        );
     }
 
     #[test]

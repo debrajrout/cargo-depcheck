@@ -141,11 +141,12 @@ Score drift alone never counts as new: maintenance points grow every day a
 crate isn't republished, so matching on exact scores would report every
 untouched dependency as new on the next run.
 
-The baseline file is an ordinary JSON report, so any report you've already
-archived works as one. Write it at the same `--threshold` you gate on — a
-mismatch is warned about, since a baseline can only contain what its own run
-reported. `--top` is refused with `--write-baseline`, because a truncated
-baseline would report everything it omitted as new next time.
+Use `--write-baseline` to save a JSON report that includes every warning and
+critical finding, even when the display threshold hides them. Keep the same
+threshold between runs to compare lower-scoring notices consistently.
+Recreate older baselines if they omitted warnings. `--top` cannot be combined
+with `--write-baseline`. Incomplete scans leave any existing baseline intact
+and return exit code 3 when asked to write one, even with `--allow-incomplete`.
 
 ## Apply safe lockfile upgrades
 
@@ -157,14 +158,20 @@ cargo depcheck upgrade --compatible --dry-run
 cargo depcheck upgrade --compatible
 ```
 
-The dry run asks Cargo to validate every exact `name@current → target` update
-and does not write `Cargo.lock`. A real run:
+Both commands require an existing, up-to-date `Cargo.lock`. If Cargo reports a
+missing or stale lockfile, resolve and review the changes separately before
+retrying. A dry run validates each proposed update without writing the lockfile.
+A real run takes the following steps.
 
-- considers non-ignored registry findings visible at the configured threshold;
-- allows compatible security and yanked-version fixes, regardless of severity;
-- changes `Cargo.lock` only — never `Cargo.toml`;
-- runs `cargo check --workspace`; and
-- restores the original lockfile if an update or verification fails.
+1. Select compatible updates for visible, non-ignored registry findings.
+2. Back up `Cargo.lock` and apply the updates without editing `Cargo.toml`.
+3. Run `cargo check --workspace --locked`.
+4. Restore the original lockfile if an update or verification fails.
+
+If an upgrade is interrupted or recovery fails, check for a running upgrade
+before comparing `Cargo.lock` with `Cargo.lock.cargo-depcheck.bak`. Keep the
+backup until you have verified or restored the lockfile. Its presence blocks
+another upgrade.
 
 Cargo's compatibility rules are followed exactly: `1.x` stays on the same
 major, `0.y` stays on the same minor, and `0.0.z` does not move automatically.
@@ -326,7 +333,7 @@ Run `cargo depcheck --help` for the version installed on your machine.
 
 | Flag | What it does |
 |------|--------------|
-| `--threshold N` | Display crates scoring ≥ N (default: 40); does not weaken `--fail-on` |
+| `--threshold N` | Display crates scoring ≥ N (0–100, default 40). CI still evaluates hidden warnings. |
 | `--top N` | Display only the N highest-scoring crates; does not weaken `--fail-on` |
 | `--ignore CRATE` | Skip a crate — repeat for multiple |
 | `--fail-on LEVEL` | Exit non-zero at `none` \| `warn` \| `critical` (default: `none`) |
@@ -338,7 +345,7 @@ Run `cargo depcheck --help` for the version installed on your machine.
 | `--manifest-path PATH` | Point at another project |
 | `--color WHEN` | `auto` \| `always` \| `never` (respects `NO_COLOR`) |
 | `--offline` | Local caches only, no network at all (implies the cached advisory DB) |
-| `--locked` / `--frozen` | Require an up-to-date `Cargo.lock` |
+| `--locked` / `--frozen` | Require an up-to-date `Cargo.lock`. Frozen mode also requires offline operation. |
 | `--no-advisories` | Skip RustSec — version and maintenance only |
 | `--no-fetch` | Use the cached advisory DB, no git pull |
 | `--allow-incomplete` | Exit 0 even if some crates couldn't be checked |

@@ -105,12 +105,13 @@ struct BaselineFile {
     generated_at: Option<String>,
     #[serde(default)]
     summary: Option<BaselineSummary>,
-    #[serde(default)]
     findings: Vec<BaselineFinding>,
 }
 
 #[derive(Deserialize)]
 struct BaselineSummary {
+    #[serde(default)]
+    degraded: bool,
     #[serde(default)]
     threshold: Option<f64>,
 }
@@ -148,8 +149,31 @@ pub fn load(path: &Path) -> Result<Baseline> {
         }
     }
 
+    if let Some(summary) = &parsed.summary {
+        anyhow::ensure!(
+            !summary.degraded,
+            "baseline {} contains incomplete data",
+            path.display()
+        );
+        if let Some(threshold) = summary.threshold {
+            crate::config::validate_threshold(threshold)?;
+        }
+    }
     let mut entries: HashMap<(String, String), Entry> = HashMap::new();
     for finding in parsed.findings {
+        anyhow::ensure!(
+            !finding.name.trim().is_empty(),
+            "baseline has an empty crate name"
+        );
+        semver::Version::parse(&finding.version)
+            .with_context(|| format!("invalid version in baseline for {}", finding.name))?;
+        let level = finding
+            .level
+            .as_deref()
+            .map(|value| {
+                parse_level(value).with_context(|| format!("invalid baseline level {value:?}"))
+            })
+            .transpose()?;
         let entry = entries
             .entry((finding.name, finding.version))
             .or_insert_with(|| Entry {
@@ -157,7 +181,6 @@ pub fn load(path: &Path) -> Result<Baseline> {
                 advisories: BTreeSet::new(),
             });
         entry.advisories.extend(finding.advisories);
-        let level = finding.level.as_deref().and_then(parse_level);
         // A duplicated key can only come from a hand-edited or merged
         // baseline; keep the worst level recorded for it rather than whichever
         // entry happened to be last.

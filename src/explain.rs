@@ -11,8 +11,8 @@
 use std::fmt::Write as _;
 
 use anyhow::Result;
-use chrono::{DateTime, Utc};
 use colored::Colorize;
+use jiff::Timestamp;
 use rustsec::Database;
 use semver::Version;
 use serde::Serialize;
@@ -43,7 +43,7 @@ pub async fn run(args: &Args, crate_name: &str, max_paths: usize) -> Result<()> 
         std::process::exit(2);
     }
     let machine_readable = format.is_machine_readable();
-    let now = Utc::now();
+    let now = Timestamp::now();
     let analysis = analyze::run(args, machine_readable, now).await?;
 
     // Every resolved version of the crate, worst first. A graph that holds
@@ -85,7 +85,7 @@ pub async fn run(args: &Args, crate_name: &str, max_paths: usize) -> Result<()> 
             let payload = JsonExplain {
                 schema_version: EXPLAIN_SCHEMA_VERSION,
                 tool_version: env!("CARGO_PKG_VERSION"),
-                generated_at: now.to_rfc3339(),
+                generated_at: now.to_string(),
                 crate_name: crate_name.to_string(),
                 threshold: analysis.threshold,
                 resolved: explanations.iter().map(Explanation::to_json).collect(),
@@ -178,7 +178,7 @@ impl Explanation {
         finding: &Finding,
         meta: Option<&Metadata>,
         db: Option<&Database>,
-        now: DateTime<Utc>,
+        now: Timestamp,
         threshold: f64,
         ignored: bool,
     ) -> Self {
@@ -232,7 +232,7 @@ impl Explanation {
 
         let maintenance_detail = match meta {
             Some(meta) => {
-                let days = (now - meta.updated_at).num_days();
+                let days = now.duration_since(meta.updated_at).as_secs() / 86400;
                 format!("latest release across all versions published {days} days ago")
             }
             None => "no publish history available".to_string(),
@@ -621,7 +621,7 @@ mod tests {
     use crate::graph::DependencyNode;
     use crate::score::RiskScore;
 
-    fn metadata(current: &str, latest: &str, days_old: i64, now: DateTime<Utc>) -> Metadata {
+    fn metadata(current: &str, latest: &str, days_old: i64, now: Timestamp) -> Metadata {
         let latest = Version::parse(latest).unwrap();
         let current = Version::parse(current).unwrap();
         let mut stable = vec![current.clone(), latest.clone()];
@@ -631,7 +631,7 @@ mod tests {
             newest_version: latest.clone(),
             max_stable_version: Some(latest),
             stable_versions: stable,
-            updated_at: now - chrono::Duration::days(days_old),
+            updated_at: now - jiff::SignedDuration::from_secs(days_old * 86400),
             yanked_versions: Vec::new(),
         }
     }
@@ -664,7 +664,7 @@ mod tests {
     #[test]
     fn the_human_breakdown_shows_every_term_of_the_formula() {
         colored::control::set_override(false);
-        let now: DateTime<Utc> = "2026-08-31T00:00:00Z".parse().unwrap();
+        let now: Timestamp = "2026-08-31T00:00:00Z".parse().unwrap();
         let finding = finding("wasi", "0.11.1", 46.4, RiskLevel::Warn);
         let meta = metadata("0.11.1", "0.14.7", 342, now);
         let explanation = Explanation::build(&finding, Some(&meta), None, now, 40.0, false);
@@ -699,7 +699,7 @@ mod tests {
     #[test]
     fn a_projection_rescores_at_the_upgrade_target() {
         colored::control::set_override(false);
-        let now: DateTime<Utc> = "2026-08-31T00:00:00Z".parse().unwrap();
+        let now: Timestamp = "2026-08-31T00:00:00Z".parse().unwrap();
         // 0.11.1 → 0.11.9 is a compatible move under Cargo's 0.y rule, so it
         // is offered as a projection and must land at a lower score: the lag
         // points go away while maintenance (a crate-level publish date) does
@@ -727,7 +727,7 @@ mod tests {
     #[test]
     fn an_up_to_date_crate_offers_no_upgrade_projection() {
         colored::control::set_override(false);
-        let now: DateTime<Utc> = "2026-08-31T00:00:00Z".parse().unwrap();
+        let now: Timestamp = "2026-08-31T00:00:00Z".parse().unwrap();
         let mut finding = finding("serde", "1.0.229", 6.0, RiskLevel::Low);
         finding.risk.version_lag = 0.0;
         let meta = metadata("1.0.229", "1.0.229", 20, now);
@@ -743,7 +743,7 @@ mod tests {
     #[test]
     fn a_crate_below_the_threshold_says_so_rather_than_looking_like_a_finding() {
         colored::control::set_override(false);
-        let now: DateTime<Utc> = "2026-08-31T00:00:00Z".parse().unwrap();
+        let now: Timestamp = "2026-08-31T00:00:00Z".parse().unwrap();
         let finding = finding("quiet-crate", "1.0.0", 12.0, RiskLevel::Low);
         let meta = metadata("1.0.0", "1.0.0", 10, now);
         let explanation = Explanation::build(&finding, Some(&meta), None, now, 40.0, false);
@@ -756,7 +756,7 @@ mod tests {
     #[test]
     fn an_ignored_crate_is_explained_with_its_suppression_noted() {
         colored::control::set_override(false);
-        let now: DateTime<Utc> = "2026-08-31T00:00:00Z".parse().unwrap();
+        let now: Timestamp = "2026-08-31T00:00:00Z".parse().unwrap();
         let finding = finding("openssl", "0.9.0", 88.0, RiskLevel::Critical);
         let meta = metadata("0.9.0", "0.10.0", 400, now);
         let explanation = Explanation::build(&finding, Some(&meta), None, now, 40.0, true);

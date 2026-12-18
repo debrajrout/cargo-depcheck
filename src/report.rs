@@ -2,8 +2,8 @@ use std::collections::HashMap;
 use std::fmt::Write as _;
 
 use anyhow::Result;
-use chrono::{DateTime, Utc};
 use colored::Colorize;
+use jiff::Timestamp;
 use rustsec::advisory::Advisory;
 use semver::Version;
 use serde::Serialize;
@@ -314,7 +314,7 @@ pub struct JsonExtras<'a> {
 pub fn to_json(
     findings: &[Finding],
     meta_map: &HashMap<String, Metadata>,
-    now: DateTime<Utc>,
+    now: Timestamp,
     summary: &ReportSummary,
     threshold: f64,
     extras: JsonExtras,
@@ -322,7 +322,7 @@ pub fn to_json(
     JsonReport {
         schema_version: JSON_SCHEMA_VERSION,
         tool_version: env!("CARGO_PKG_VERSION"),
-        generated_at: now.to_rfc3339(),
+        generated_at: now.to_string(),
         project: extras.project,
         advisory_db_commit: extras.advisory_db_commit,
         summary: JsonSummary {
@@ -359,7 +359,7 @@ pub fn render_json(report: &JsonReport) -> Result<String> {
 pub fn render(
     findings: &[Finding],
     meta_map: &HashMap<String, Metadata>,
-    now: DateTime<Utc>,
+    now: Timestamp,
     summary: &ReportSummary,
     quiet: bool,
     threshold: f64,
@@ -378,7 +378,7 @@ pub fn render(
 fn render_to_string(
     findings: &[Finding],
     meta_map: &HashMap<String, Metadata>,
-    now: DateTime<Utc>,
+    now: Timestamp,
     summary: &ReportSummary,
     quiet: bool,
     threshold: f64,
@@ -667,7 +667,7 @@ fn write_summary(out: &mut String, summary: &ReportSummary) {
 fn json_finding(
     finding: &Finding,
     meta_map: &HashMap<String, Metadata>,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> JsonFinding {
     JsonFinding {
         name: finding.node.name.clone(),
@@ -714,7 +714,7 @@ fn write_section(
     level: RiskLevel,
     items: &[&Finding],
     meta_map: &HashMap<String, Metadata>,
-    now: DateTime<Utc>,
+    now: Timestamp,
     inner_width: usize,
 ) {
     writeln!(out, "┌{}┐", "─".repeat(inner_width)).unwrap();
@@ -743,7 +743,7 @@ fn write_finding(
     finding: &Finding,
     level: RiskLevel,
     meta_map: &HashMap<String, Metadata>,
-    now: DateTime<Utc>,
+    now: Timestamp,
     inner_width: usize,
 ) {
     let (header, visible_width) = build_header(finding, level, inner_width);
@@ -836,7 +836,7 @@ pub(crate) fn reason_lines(
     risk: &RiskScore,
     advisories: &[Advisory],
     meta_map: &HashMap<String, Metadata>,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Vec<String> {
     let mut lines = Vec::new();
 
@@ -872,7 +872,7 @@ pub(crate) fn reason_lines(
             lines.push(line);
         }
 
-        let days = (now - meta.updated_at).num_days();
+        let days = now.duration_since(meta.updated_at).as_secs() / 86400;
         if risk.maintenance > 0.0 {
             lines.push(maintenance_line(days));
         }
@@ -989,7 +989,7 @@ mod tests {
             unknown,
             not_applicable,
         ];
-        let now = Utc::now();
+        let now = Timestamp::now();
         let mut meta_map = HashMap::new();
         for name in ["notice", "healthy"] {
             meta_map.insert(
@@ -1048,7 +1048,7 @@ mod tests {
         let mut almost_zero = test_finding("almost-zero", false, RiskLevel::Low, raw_total);
         almost_zero.node.is_registry = true;
 
-        let now = Utc::now();
+        let now = Timestamp::now();
         let mut meta_map = HashMap::new();
         meta_map.insert(
             "almost-zero".to_string(),
@@ -1356,10 +1356,10 @@ mod tests {
     fn sample_report() -> (
         Vec<Finding>,
         HashMap<String, Metadata>,
-        DateTime<Utc>,
+        Timestamp,
         ReportSummary,
     ) {
-        let now: DateTime<Utc> = "2026-01-01T00:00:00Z".parse().unwrap();
+        let now: Timestamp = "2026-01-01T00:00:00Z".parse().unwrap();
 
         let mut meta_map = HashMap::new();
         meta_map.insert(
@@ -1368,7 +1368,7 @@ mod tests {
                 newest_version: Version::new(3, 0, 0),
                 max_stable_version: Some(Version::new(3, 0, 0)),
                 stable_versions: vec![Version::new(3, 0, 0)],
-                updated_at: now - chrono::Duration::days(730),
+                updated_at: now - jiff::SignedDuration::from_secs(730 * 86400),
                 yanked_versions: Vec::new(),
             },
         );
@@ -1378,7 +1378,7 @@ mod tests {
                 newest_version: Version::new(1, 40, 0),
                 max_stable_version: Some(Version::new(1, 40, 0)),
                 stable_versions: vec![Version::new(1, 40, 0)],
-                updated_at: now - chrono::Duration::days(10),
+                updated_at: now - jiff::SignedDuration::from_secs(10 * 86400),
                 yanked_versions: Vec::new(),
             },
         );
@@ -1388,7 +1388,7 @@ mod tests {
                 newest_version: Version::new(0, 2, 189),
                 max_stable_version: Some(Version::new(0, 2, 189)),
                 stable_versions: vec![Version::new(0, 2, 189)],
-                updated_at: now - chrono::Duration::days(20),
+                updated_at: now - jiff::SignedDuration::from_secs(20 * 86400),
                 yanked_versions: Vec::new(),
             },
         );
@@ -1567,7 +1567,7 @@ mod tests {
                 advisory_db_commit: Some("abc123def456".to_string()),
             },
         );
-        // `generated_at` is real wall-clock time in production (`Utc::now()`
+        // `generated_at` is real wall-clock time in production (`Timestamp::now()`
         // in main.rs); sample_report()'s fixed `now` only happens to make
         // this particular assertion stable too. Normalize explicitly so the
         // snapshot can't silently start depending on that coincidence.

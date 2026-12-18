@@ -15,7 +15,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::Serialize;
 
 use crate::registry::Metadata;
@@ -139,7 +139,7 @@ struct Region {
 pub fn build(
     findings: &[Finding],
     meta_map: &HashMap<String, Metadata>,
-    now: DateTime<Utc>,
+    now: Timestamp,
     lockfile_path: &Path,
 ) -> SarifLog {
     let lines = lockfile_line_numbers(lockfile_path);
@@ -205,7 +205,7 @@ fn build_rule(name: &str) -> ReportingDescriptor {
 fn build_result(
     finding: &Finding,
     meta_map: &HashMap<String, Metadata>,
-    now: DateTime<Utc>,
+    now: Timestamp,
     lines: &HashMap<(String, String), usize>,
 ) -> SarifResult {
     let level = match finding.risk.level {
@@ -364,7 +364,7 @@ mod tests {
             94.0,
         )];
         let meta_map = HashMap::new();
-        let now = Utc::now();
+        let now = Timestamp::now();
         let log = build(
             &findings,
             &meta_map,
@@ -392,7 +392,7 @@ mod tests {
             test_finding("tokio", Version::new(1, 30, 0), RiskLevel::Warn, 55.0),
         ];
         let meta_map = HashMap::new();
-        let now = Utc::now();
+        let now = Timestamp::now();
         let log = build(
             &findings,
             &meta_map,
@@ -417,7 +417,7 @@ mod tests {
             test_finding("syn", Version::new(3, 0, 0), RiskLevel::Low, 20.0),
         ];
         let meta_map = HashMap::new();
-        let now = Utc::now();
+        let now = Timestamp::now();
         let log = build(
             &findings,
             &meta_map,
@@ -437,7 +437,7 @@ mod tests {
             test_finding("c", Version::new(1, 0, 0), RiskLevel::Low, 10.0),
         ];
         let meta_map = HashMap::new();
-        let now = Utc::now();
+        let now = Timestamp::now();
         let log = build(
             &findings,
             &meta_map,
@@ -458,7 +458,7 @@ mod tests {
             94.0,
         )];
         let meta_map = HashMap::new();
-        let now = Utc::now();
+        let now = Timestamp::now();
         let log = build(
             &findings,
             &meta_map,
@@ -521,7 +521,7 @@ mod tests {
             test_finding("syn", Version::new(2, 0, 0), RiskLevel::Low, 10.0),
         ];
         let meta_map = HashMap::new();
-        let now = Utc::now();
+        let now = Timestamp::now();
         let log = build(
             &findings,
             &meta_map,
@@ -555,7 +555,7 @@ mod tests {
             94.0,
         )];
         let meta_map = HashMap::new();
-        let now = Utc::now();
+        let now = Timestamp::now();
         let log = build(
             &findings,
             &meta_map,

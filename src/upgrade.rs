@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use anyhow::{bail, Context, Result};
-use chrono::Utc;
+use jiff::Timestamp;
 use semver::Version;
 
 use crate::analyze::{self, Analysis};
@@ -26,9 +26,14 @@ impl Candidate {
     }
 }
 
-pub async fn run(args: &Args, upgrade_args: &UpgradeArgs) -> Result<()> {
-    validate_flags(args, upgrade_args);
-    let analysis = analyze::run(args, false, Utc::now()).await?;
+pub async fn run(mut args: Args, upgrade_args: &UpgradeArgs) -> Result<()> {
+    validate_flags(&args, upgrade_args);
+    // Even metadata resolution can rewrite a stale lockfile. Only the
+    // explicit update commands inside the transaction may change it.
+    args.locked = true;
+    let analysis = analyze::run(&args, false, Timestamp::now()).await?;
+    let lockfile = analysis.workspace_root.join("Cargo.lock");
+    ensure_no_backup(&lockfile)?;
     if analysis.degraded {
         eprintln!("error: dependency data is incomplete; refusing to modify Cargo.lock");
         std::process::exit(3);
@@ -77,29 +82,6 @@ pub async fn run(args: &Args, upgrade_args: &UpgradeArgs) -> Result<()> {
         return Ok(());
     }
 
-    let lockfile = analysis.workspace_root.join("Cargo.lock");
-
-    // A transaction that only ever existed as bytes in this process's memory
-    // protects against every *normal* failure below — `?` always runs
-    // `Drop` on the way out, in-process — but not against this process
-    // itself being killed outright (SIGKILL, OOM-kill, power loss) between
-    // the first `apply_update` and the restore. Persisting the backup to
-    // disk first means recovery is possible even then; checking for one
-    // left over from a previous run means an interrupted transaction is
-    // never silently mistaken for a stable Cargo.lock.
-    let backup = backup_path(&lockfile);
-    if backup.exists() {
-        bail!(
-            "found a leftover backup from an interrupted upgrade: {}\n\
-             Cargo.lock may not reflect its state before that run. Compare the two, \
-             then either restore it (`cp {} {}`) or remove the backup once you've \
-             confirmed Cargo.lock is correct.",
-            backup.display(),
-            backup.display(),
-            lockfile.display()
-        );
-    }
-
     let original =
         fs::read(&lockfile).with_context(|| format!("failed to back up {}", lockfile.display()))?;
     let mut transaction = LockfileTransaction::new(lockfile.clone(), original.clone())?;
@@ -107,7 +89,7 @@ pub async fn run(args: &Args, upgrade_args: &UpgradeArgs) -> Result<()> {
     for candidate in &validated {
         apply_update(&runner, &manifest, candidate).with_context(|| {
             format!(
-                "failed to update {} from {} to {}; Cargo.lock was restored",
+                "failed to update {} from {} to {}",
                 candidate.name, candidate.from, candidate.to
             )
         })?;
@@ -285,6 +267,7 @@ impl CargoRunner for SystemCargo {
         let status = Command::new(&self.cargo)
             .current_dir(&self.cwd)
             .arg("check")
+            .arg("--locked")
             .arg("--workspace")
             .arg("--manifest-path")
             .arg(manifest)
@@ -332,6 +315,19 @@ fn backup_path(path: &Path) -> PathBuf {
     path.with_extension("lock.cargo-depcheck.bak")
 }
 
+fn ensure_no_backup(path: &Path) -> Result<()> {
+    let backup = backup_path(path);
+    if backup.try_exists()? {
+        bail!(
+            "upgrade backup exists at {}. Check for another running upgrade, then compare \
+             with {} and recover any interrupted upgrade before retrying.",
+            backup.display(),
+            path.display()
+        );
+    }
+    Ok(())
+}
+
 struct LockfileTransaction {
     path: PathBuf,
     backup: PathBuf,
@@ -342,8 +338,11 @@ struct LockfileTransaction {
 impl LockfileTransaction {
     fn new(path: PathBuf, original: Vec<u8>) -> Result<Self> {
         let backup = backup_path(&path);
-        fs::write(&backup, &original)
-            .with_context(|| format!("failed to write backup {}", backup.display()))?;
+        crate::storage::create_backup(&backup, &original)?;
+        if fs::read(&path).ok().as_deref() != Some(original.as_slice()) {
+            let _ = fs::remove_file(&backup);
+            bail!("Cargo.lock changed before the upgrade could start. Retry the analysis.");
+        }
         Ok(Self {
             path,
             backup,
@@ -353,8 +352,24 @@ impl LockfileTransaction {
     }
 
     fn restore(&mut self) -> Result<()> {
-        restore_lockfile(&self.path, &self.original)?;
+        // Do not let Drop retry a failed restore or discard its backup.
+        self.active = false;
+        self.restore_and_verify().with_context(|| {
+            format!(
+                "could not restore Cargo.lock. Recovery backup retained at {}",
+                self.backup.display()
+            )
+        })?;
         self.finish();
+        Ok(())
+    }
+
+    fn restore_and_verify(&self) -> Result<()> {
+        crate::storage::replace(&self.path, &self.original)?;
+        anyhow::ensure!(
+            fs::read(&self.path)? == self.original,
+            "restored bytes differ"
+        );
         Ok(())
     }
 
@@ -370,28 +385,23 @@ impl LockfileTransaction {
     /// missing one during a real crash.
     fn finish(&mut self) {
         self.active = false;
-        let _ = fs::remove_file(&self.backup);
+        if let Err(err) = fs::remove_file(&self.backup) {
+            eprintln!(
+                "warning: could not remove backup {}: {err}",
+                self.backup.display()
+            );
+        }
     }
 }
 
 impl Drop for LockfileTransaction {
     fn drop(&mut self) {
         if self.active {
-            let _ = restore_lockfile(&self.path, &self.original);
-            let _ = fs::remove_file(&self.backup);
+            if let Err(err) = self.restore() {
+                eprintln!("error: {err:#}");
+            }
         }
     }
-}
-
-fn restore_lockfile(path: &Path, bytes: &[u8]) -> Result<()> {
-    let temp = path.with_extension("lock.cargo-depcheck.tmp");
-    fs::write(&temp, bytes)
-        .with_context(|| format!("failed to write lockfile backup {}", temp.display()))?;
-    if fs::rename(&temp, path).is_err() {
-        fs::write(path, bytes).with_context(|| format!("failed to restore {}", path.display()))?;
-        let _ = fs::remove_file(temp);
-    }
-    Ok(())
 }
 
 fn lockfile_changes(before: &[u8], after: &[u8]) -> Vec<String> {
@@ -516,7 +526,7 @@ mod tests {
             newest_version: versions.last().cloned().unwrap(),
             max_stable_version: versions.last().cloned(),
             stable_versions: versions,
-            updated_at: Utc::now(),
+            updated_at: Timestamp::now(),
             yanked_versions: Vec::new(),
         }
     }
@@ -567,6 +577,39 @@ version = "2.0.0"
         let error = preflight(&FailingRunner, Path::new("Cargo.toml"), &candidate())
             .expect_err("preflight should fail");
         assert!(error.to_string().contains("blocked by the manifest"));
+    }
+
+    #[test]
+    fn failed_restore_preserves_backup_on_explicit_and_implicit_rollback() {
+        for explicit in [true, false] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("Cargo.lock");
+            fs::write(&path, b"original").unwrap();
+            let mut transaction =
+                LockfileTransaction::new(path.clone(), b"original".to_vec()).unwrap();
+            // A directory cannot be replaced by the staged file on any supported OS.
+            fs::remove_file(&path).unwrap();
+            fs::create_dir(&path).unwrap();
+            if explicit {
+                let err = transaction.restore().unwrap_err();
+                assert!(err.to_string().contains("Recovery backup retained"));
+            }
+            drop(transaction);
+            assert_eq!(fs::read(backup_path(&path)).unwrap(), b"original");
+        }
+    }
+
+    #[test]
+    fn simultaneous_upgrade_cannot_replace_first_backup() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Cargo.lock");
+        fs::write(&path, b"original").unwrap();
+        let first = LockfileTransaction::new(path.clone(), b"original".to_vec()).unwrap();
+        fs::write(&path, b"partial").unwrap();
+        assert!(LockfileTransaction::new(path.clone(), b"partial".to_vec()).is_err());
+        assert_eq!(fs::read(backup_path(&path)).unwrap(), b"original");
+        drop(first);
+        assert_eq!(fs::read(path).unwrap(), b"original");
     }
 
     #[test]

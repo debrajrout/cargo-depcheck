@@ -2,8 +2,8 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 
 use anyhow::{Context, Result};
-use chrono::{DateTime, Utc};
 use colored::Colorize;
+use jiff::Timestamp;
 use rustsec::Database;
 
 use crate::cli::{Args, FailOn};
@@ -32,7 +32,18 @@ pub struct Analysis {
     pub degraded: bool,
 }
 
-pub async fn run(args: &Args, machine_readable: bool, now: DateTime<Utc>) -> Result<Analysis> {
+impl Analysis {
+    // Baseline creation and comparison must use exactly the same population.
+    pub fn baseline_findings(&self) -> impl Iterator<Item = &report::Finding> {
+        self.all_findings.iter().filter(|finding| {
+            !self.ignored_names.contains(&finding.node.name)
+                && (score::rounded(finding.risk.total) >= self.threshold
+                    || finding.risk.level >= score::RiskLevel::Warn)
+        })
+    }
+}
+
+pub async fn run(args: &Args, machine_readable: bool, now: Timestamp) -> Result<Analysis> {
     let quiet = args.quiet;
     if args.no_advisories && args.no_fetch {
         status_print(
@@ -74,7 +85,7 @@ pub async fn run(args: &Args, machine_readable: bool, now: DateTime<Utc>) -> Res
     let config = match config::load(
         package_metadata,
         &metadata.workspace_metadata,
-        now.date_naive(),
+        now.to_zoned(jiff::tz::TimeZone::UTC).date(),
     ) {
         Ok(config) => config,
         Err(err) => {

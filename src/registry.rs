@@ -4,11 +4,11 @@ use std::pin::Pin;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use reqwest::Client;
 use semver::Version;
 use tame_index::index::{AsyncRemoteSparseIndex, FileLock};
-use tame_index::utils::flock::LockOptions;
+use tame_index::utils::flock::{LockError, LockOptions};
 use tame_index::{IndexKrate, IndexLocation, IndexUrl, SparseIndex};
 
 /// Derived from `Cargo.toml`'s `repository` field so the contact URL can
@@ -62,7 +62,7 @@ pub struct Metadata {
     /// `pubtime` field, unlike the old crates.io JSON API's crate-level
     /// `updated_at`, which was bumped by yanks and metadata edits and
     /// couldn't distinguish "abandoned" from "stable and old."
-    pub updated_at: DateTime<Utc>,
+    pub updated_at: Timestamp,
     /// Every version of this crate that has been yanked.
     pub yanked_versions: Vec<Version>,
 }
@@ -137,17 +137,31 @@ impl SparseRegistry {
         })
     }
 
-    /// A shared lock compatible with cargo's own reads of the same cache.
-    /// Non-blocking: if another cargo process holds it exclusively (e.g. a
-    /// concurrent `cargo build` updating the index), this fails fast rather
-    /// than stalling the whole run — the caller folds that into the existing
-    /// per-crate failure handling instead of treating it as fatal.
-    fn lock(&self) -> Result<FileLock> {
-        LockOptions::cargo_package_lock(None)
-            .context("failed to configure cargo's package cache lock")?
-            .shared()
-            .try_lock()
-            .context("failed to lock cargo's package cache")
+    // Cargo metadata briefly takes the exclusive lock. Give concurrent
+    // commands a chance to finish without blocking a Tokio worker.
+    async fn lock(options: LockOptions<'_>, budget: Duration) -> Result<FileLock> {
+        let shared = options.shared();
+        let deadline = tokio::time::Instant::now() + budget;
+        let mut delay = Duration::from_millis(25);
+        loop {
+            match shared.try_lock() {
+                Err(tame_index::Error::Lock(err))
+                    if matches!(err.source, LockError::Contested)
+                        && tokio::time::Instant::now() < deadline =>
+                {
+                    tokio::time::sleep_until(deadline.min(tokio::time::Instant::now() + delay))
+                        .await;
+                    delay = (delay * 2).min(Duration::from_millis(250));
+                }
+                result => return result.context("failed to lock cargo's package cache"),
+            }
+        }
+    }
+
+    async fn package_lock(&self) -> Result<FileLock> {
+        let options = LockOptions::cargo_package_lock(None)
+            .context("failed to configure cargo's package cache lock")?;
+        Self::lock(options, Duration::from_secs(2)).await
     }
 }
 
@@ -157,7 +171,10 @@ impl IndexSource for SparseRegistry {
         names: BTreeSet<String>,
     ) -> Pin<Box<dyn Future<Output = FetchResults> + Send + 'a>> {
         Box::pin(async move {
-            let lock = match self.lock() {
+            if names.is_empty() {
+                return BTreeMap::new();
+            }
+            let lock = match self.package_lock().await {
                 Ok(lock) => lock,
                 Err(err) => {
                     return names
@@ -271,12 +288,11 @@ fn to_metadata(krate: &IndexKrate) -> Result<Metadata> {
         .versions
         .iter()
         .filter_map(|v| v.pubtime.as_deref())
-        .filter_map(|t| DateTime::parse_from_rfc3339(t).ok())
-        .map(|t| t.with_timezone(&Utc))
+        .filter_map(|t| t.parse::<Timestamp>().ok())
         .max()
         // No publish-time data at all (older index entries can lack it):
         // treat as just published rather than penalizing for missing data.
-        .unwrap_or_else(Utc::now);
+        .unwrap_or_else(Timestamp::now);
 
     let yanked_versions = krate
         .versions
@@ -304,6 +320,25 @@ fn build_client() -> Result<Client> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn cache_lock_waits_for_short_contention_but_gives_up_when_busy() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = tame_index::PathBuf::from_path_buf(dir.path().to_owned()).unwrap();
+        let options = || LockOptions::cargo_package_lock(Some(root.clone())).unwrap();
+        let writer = options().exclusive(false).try_lock().unwrap();
+        assert!(SparseRegistry::lock(options(), Duration::from_millis(30))
+            .await
+            .is_err());
+        let (reader, ()) = tokio::join!(
+            SparseRegistry::lock(options(), Duration::from_secs(2)),
+            async {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+                drop(writer);
+            }
+        );
+        assert!(reader.is_ok());
+    }
 
     #[test]
     fn user_agent_matches_the_real_repository() {
@@ -351,7 +386,7 @@ mod tests {
             newest_version: Version::new(2, 0, 0),
             max_stable_version: Some(Version::new(1, 5, 0)),
             stable_versions: vec![Version::new(1, 5, 0)],
-            updated_at: Utc::now(),
+            updated_at: Timestamp::now(),
             yanked_versions: Vec::new(),
         };
         assert_eq!(meta.latest_stable(), &Version::new(1, 5, 0));
@@ -363,7 +398,7 @@ mod tests {
             newest_version: Version::new(2, 0, 0),
             max_stable_version: None,
             stable_versions: Vec::new(),
-            updated_at: Utc::now(),
+            updated_at: Timestamp::now(),
             yanked_versions: Vec::new(),
         };
         assert_eq!(meta.latest_stable(), &Version::new(2, 0, 0));
@@ -375,7 +410,7 @@ mod tests {
             newest_version: Version::new(1, 0, 0),
             max_stable_version: None,
             stable_versions: Vec::new(),
-            updated_at: Utc::now(),
+            updated_at: Timestamp::now(),
             yanked_versions: vec![Version::new(0, 9, 0)],
         };
         assert!(meta.is_yanked(&Version::new(0, 9, 0)));
@@ -395,7 +430,7 @@ mod tests {
                 Version::new(1, 9, 0),
                 Version::new(2, 0, 0),
             ],
-            updated_at: Utc::now(),
+            updated_at: Timestamp::now(),
             yanked_versions: Vec::new(),
         };
         assert_eq!(
@@ -422,7 +457,7 @@ mod tests {
             .sort_by(|a, b| a.version.cmp(&b.version));
 
         let meta = to_metadata(&old_but_recent).unwrap();
-        assert_eq!(meta.updated_at.to_rfc3339(), "2026-01-01T00:00:00+00:00");
+        assert_eq!(meta.updated_at.to_string(), "2026-01-01T00:00:00Z");
     }
 
     #[test]

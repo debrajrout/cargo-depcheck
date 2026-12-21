@@ -1,0 +1,1 @@
+{"name":"cargo-depcheck-docs","private":true,"type":"module","scripts":{"dev":"node sync.mjs && astro dev","build":"node sync.mjs && astro build && node check.mjs","preview":"astro preview"},"dependencies":{"astro":"7.5.2","@astrojs/starlight":"0.43.3","@fontsource-variable/instrument-sans":"5.3.1","@fontsource-variable/jetbrains-mono":"5.3.1"}}

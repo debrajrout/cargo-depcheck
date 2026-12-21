@@ -8,9 +8,9 @@ use cargo_metadata::{DependencyKind, MetadataCommand, PackageId};
 pub struct DependencyNode {
     pub name: String,
     pub version: semver::Version,
-    /// True if this crate appears directly in a workspace member's [dependencies].
+    /// True for an immediate dependency of a selected workspace root.
     pub is_direct: bool,
-    /// Shortest path length from any workspace member to this node.
+    /// Shortest path length from any selected root to this node.
     pub depth: usize,
     /// Number of packages in the tree that directly depend on this one.
     pub dependent_count: usize,
@@ -102,6 +102,7 @@ pub struct KindOptions {
 /// Cargo resolution options for the underlying `cargo metadata` call.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct LoadOptions<'a> {
+    pub packages: &'a [String],
     pub features: &'a [String],
     pub all_features: bool,
     pub no_default_features: bool,
@@ -109,6 +110,29 @@ pub struct LoadOptions<'a> {
     pub offline: bool,
     pub locked: bool,
     pub frozen: bool,
+}
+
+fn selected_roots<'a>(
+    metadata: &'a cargo_metadata::Metadata,
+    packages: &[String],
+) -> Result<HashSet<&'a PackageId>> {
+    if packages.is_empty() {
+        return Ok(metadata.workspace_members.iter().collect());
+    }
+    let members: HashMap<_, _> = metadata
+        .workspace_packages()
+        .into_iter()
+        .map(|p| (p.name.as_str(), &p.id))
+        .collect();
+    packages
+        .iter()
+        .map(|name| {
+            members
+                .get(name.as_str())
+                .copied()
+                .with_context(|| format!("no workspace member named `{name}`"))
+        })
+        .collect()
 }
 
 /// One hop on a dependency path, ordered from a workspace member down to the
@@ -134,6 +158,7 @@ pub struct PathStep {
 pub fn dependency_paths(
     metadata: &cargo_metadata::Metadata,
     kinds: KindOptions,
+    packages: &[String],
     target: &str,
     max_paths: usize,
 ) -> Result<Vec<Vec<PathStep>>> {
@@ -141,7 +166,7 @@ pub fn dependency_paths(
         .resolve
         .as_ref()
         .context("no dependency resolution found — is this a valid Cargo project?")?;
-    let workspace_ids: HashSet<&PackageId> = metadata.workspace_members.iter().collect();
+    let roots = selected_roots(metadata, packages)?;
     let children = included_edges(resolve, kinds);
 
     // Reverse edges, carrying the kind of the edge that was traversed, so a
@@ -190,7 +215,7 @@ pub fn dependency_paths(
         budget -= 1;
 
         let (head, _) = path[0];
-        if workspace_ids.contains(head) {
+        if roots.contains(head) {
             found.push(
                 path.iter()
                     .filter_map(|(id, kind)| {
@@ -319,7 +344,7 @@ pub fn load(
     }
 
     let metadata = cmd.exec().context("failed to run `cargo metadata`")?;
-    let nodes = from_metadata(&metadata, kinds)?;
+    let nodes = from_metadata_scoped(&metadata, kinds, options.packages)?;
     Ok((nodes, metadata))
 }
 
@@ -327,9 +352,10 @@ pub fn load(
 /// `DependencyNode`s — split out from `load()` so it can be exercised
 /// directly against fixture JSON in tests, with no `cargo metadata`
 /// subprocess (and therefore no network) involved.
-pub fn from_metadata(
+fn from_metadata_scoped(
     metadata: &cargo_metadata::Metadata,
     kinds: KindOptions,
+    packages: &[String],
 ) -> Result<Vec<DependencyNode>> {
     let resolve = metadata
         .resolve
@@ -337,18 +363,19 @@ pub fn from_metadata(
         .context("no dependency resolution found — is this a valid Cargo project?")?;
 
     let workspace_ids: HashSet<&PackageId> = metadata.workspace_members.iter().collect();
+    let roots = selected_roots(metadata, packages)?;
 
     // Forward edges, each tagged with the kind of edge it is. Normal edges
     // are always followed; Build and Dev edges only when explicitly
     // requested, since neither ships with the built crate.
     let children = included_edges(resolve, kinds);
 
-    // BFS from all workspace roots to assign the minimum depth to every reachable package.
-    // Workspace members themselves are depth 0; their immediate deps are depth 1, and so on.
+    // Only selected roots start at depth zero. Other members can still be
+    // intermediate hops, but are never reported as external dependencies.
     let mut depth_map: HashMap<&PackageId, usize> = HashMap::new();
     let mut queue: VecDeque<(&PackageId, usize)> = VecDeque::new();
 
-    for id in &workspace_ids {
+    for id in &roots {
         depth_map.insert(id, 0);
         queue.push_back((id, 0));
     }
@@ -376,7 +403,7 @@ pub fn from_metadata(
     // your binary", when they only ever run at build time.
     let mut kind_map: HashMap<&PackageId, NodeKind> = HashMap::new();
     let mut kind_queue: VecDeque<&PackageId> = VecDeque::new();
-    for id in &workspace_ids {
+    for id in &roots {
         kind_map.insert(id, NodeKind::Normal);
         kind_queue.push_back(id);
     }
@@ -416,13 +443,6 @@ pub fn from_metadata(
         }
     }
 
-    // Direct deps are the immediate children of workspace members (depth == 1).
-    let direct_ids: HashSet<&PackageId> = workspace_ids
-        .iter()
-        .flat_map(|id| children.get(id).into_iter().flatten())
-        .map(|(dep_id, _)| *dep_id)
-        .collect();
-
     // Transitive reverse-dependency closure: for each package, every other
     // package reachable by walking `parents` upward. This is an O(V*(V+E))
     // pass, which is fine at the scale a dependency graph actually reaches
@@ -454,7 +474,7 @@ pub fn from_metadata(
             Some(DependencyNode {
                 name: pkg.name.to_string(),
                 version: pkg.version.clone(),
-                is_direct: direct_ids.contains(&n.id),
+                is_direct: depth == 1,
                 depth,
                 dependent_count: parents.get(&n.id).map_or(0, |v| v.len()),
                 transitive_dependent_count: transitive_dependents.get(&n.id).copied().unwrap_or(0),
@@ -477,6 +497,13 @@ pub fn from_metadata(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn from_metadata(
+        metadata: &cargo_metadata::Metadata,
+        kinds: KindOptions,
+    ) -> Result<Vec<DependencyNode>> {
+        from_metadata_scoped(metadata, kinds, &[])
+    }
 
     /// Loads a fixture workspace under `tests/fixtures/` via a real (but
     /// network-free — every dependency is a local path) `cargo metadata`

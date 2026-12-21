@@ -360,12 +360,19 @@ metadata graph. They do not compile the target. Use separate baselines for
 different configurations. `upgrade` rejects these options because its
 verification uses the workspace's default configuration.
 
+In a workspace, `cargo depcheck -p api -p worker` follows dependencies from
+those two members. Other members can appear in dependency paths but are
+excluded from findings. Package selection filters traversal after Cargo
+resolves the workspace, so features shared across members can still be
+enabled. Use `-F api/tls` to name a member's feature explicitly.
+
 | Flag | What it does |
 |------|--------------|
 | `-F`, `--features FEATURES` | Enable features by name. Repeat the flag or separate names with spaces or commas. |
 | `--all-features` | Enable all Cargo features |
 | `--no-default-features` | Disable default features |
 | `--target TRIPLE` | Filter Cargo's resolved graph to one target platform |
+| `-p`, `--package NAME` | Start at a workspace member by exact name. Repeat to select multiple members. |
 | `--threshold N` | Display crates scoring ≥ N (0–100, default 40). CI still evaluates hidden warnings. |
 | `--top N` | Display only the N highest-scoring crates; does not weaken `--fail-on` |
 | `--ignore CRATE` | Skip a crate — repeat for multiple |

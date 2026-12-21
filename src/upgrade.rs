@@ -144,6 +144,8 @@ fn validate_flags(args: &Args, upgrade_args: &UpgradeArgs) {
         Some("--no-default-features")
     } else if args.target.is_some() {
         Some("--target")
+    } else if !args.packages.is_empty() {
+        Some("--package")
     } else if args.locked {
         Some("--locked")
     } else if args.frozen {

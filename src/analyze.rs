@@ -79,6 +79,7 @@ pub async fn run(args: &Args, machine_readable: bool, now: Timestamp) -> Result<
         all_features: args.all_features,
         no_default_features: args.no_default_features,
         target: args.target.as_deref(),
+        packages: &args.packages,
     };
     let kind_options = graph::KindOptions {
         include_build: args.include_build,

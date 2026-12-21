@@ -500,12 +500,71 @@ linux = { path = "../linux" }
 }
 
 #[test]
+fn analysis_scope_limits_workspace_roots_and_explain_paths() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let manifest = root.join("workspace/Cargo.toml");
+    for (name, deps) in [
+        ("workspace/app", "corelib = { path = '../corelib' }"),
+        ("workspace/corelib", "shared = { path = '../../shared' }"),
+        (
+            "workspace/tools",
+            "shared = { path = '../../shared' }\nhelper = { path = '../../helper' }",
+        ),
+        ("shared", ""),
+        ("helper", ""),
+    ] {
+        let path = root.join(name);
+        fs::create_dir_all(path.join("src")).unwrap();
+        fs::write(path.join("src/lib.rs"), "").unwrap();
+        let package = path.file_name().unwrap().to_str().unwrap();
+        fs::write(path.join("Cargo.toml"), format!(
+            "[package]\nname = '{package}'\nversion = '0.1.0'\nedition = '2021'\n[dependencies]\n{deps}\n"
+        )).unwrap();
+    }
+    fs::write(
+        &manifest,
+        "[workspace]\nmembers = ['app', 'corelib', 'tools']\nresolver = '2'\n",
+    )
+    .unwrap();
+    let run = |flags: &[&str]| {
+        let mut cmd = depcheck();
+        cmd.args(["depcheck", "--manifest-path"])
+            .arg(&manifest)
+            .args(["--offline", "--no-advisories", "--json", "--threshold", "0"])
+            .args(flags);
+        cmd
+    };
+    let report = |flags: &[&str]| -> serde_json::Value {
+        let result = run(flags).assert().success();
+        serde_json::from_slice(&result.get_output().stdout).unwrap()
+    };
+    let app = report(&["-p", "app"]);
+    assert_eq!(app["summary"]["total"], 1);
+    assert_eq!(app["findings"][0]["name"], "shared");
+    assert_eq!(app["findings"][0]["is_direct"], false);
+    assert_eq!(report(&["-p", "app", "-p", "tools"])["summary"]["total"], 2);
+    let explanation = report(&["explain", "shared", "--package", "app"]);
+    let paths = explanation["paths"].as_array().unwrap();
+    assert_eq!(paths.len(), 1);
+    assert_eq!(paths[0][0]["name"], "app");
+    assert_eq!(paths[0][1]["name"], "corelib");
+    run(&["-p", "shared"])
+        .assert()
+        .code(4)
+        .stderr(predicate::str::contains(
+            "no workspace member named `shared`",
+        ));
+}
+
+#[test]
 fn analysis_scope_rejects_partial_upgrade_verification() {
     for flag in [
         "--features=extras",
         "--all-features",
         "--no-default-features",
         "--target=wasm32-unknown-unknown",
+        "--package=app",
     ] {
         depcheck()
             .args(["depcheck", "upgrade", "--compatible", flag])

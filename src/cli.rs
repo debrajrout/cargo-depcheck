@@ -53,6 +53,10 @@ pub struct Args {
     #[arg(long, value_name = "TRIPLE", global = true)]
     pub target: Option<String>,
 
+    /// Start analysis at this workspace member (repeatable, exact name)
+    #[arg(short = 'p', long = "package", value_name = "NAME", global = true)]
+    pub packages: Vec<String>,
+
     /// Only report dependencies at or above this score. Overrides
     /// `threshold` in `[package.metadata.depcheck]`; tool default is 40.
     /// This controls output only and never weakens `--fail-on`.

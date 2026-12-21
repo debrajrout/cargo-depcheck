@@ -64,7 +64,13 @@ pub async fn run(args: &Args, crate_name: &str, max_paths: usize) -> Result<()> 
         include_build: args.include_build,
         include_dev: args.include_dev,
     };
-    let paths = graph::dependency_paths(&analysis.metadata, kinds, crate_name, max_paths)?;
+    let paths = graph::dependency_paths(
+        &analysis.metadata,
+        kinds,
+        &args.packages,
+        crate_name,
+        max_paths,
+    )?;
 
     let explanations: Vec<Explanation> = matches
         .iter()

@@ -37,6 +37,22 @@ pub struct Args {
     #[arg(long, value_name = "PATH", global = true)]
     pub manifest_path: Option<PathBuf>,
 
+    /// Enable Cargo features (repeatable, space or comma separated)
+    #[arg(short = 'F', long, value_name = "FEATURES", global = true)]
+    pub features: Vec<String>,
+
+    /// Enable all Cargo features for analysis
+    #[arg(long, global = true)]
+    pub all_features: bool,
+
+    /// Disable Cargo's default features for analysis
+    #[arg(long, global = true)]
+    pub no_default_features: bool,
+
+    /// Limit the resolved dependency graph to a Cargo target triple
+    #[arg(long, value_name = "TRIPLE", global = true)]
+    pub target: Option<String>,
+
     /// Only report dependencies at or above this score. Overrides
     /// `threshold` in `[package.metadata.depcheck]`; tool default is 40.
     /// This controls output only and never weakens `--fail-on`.

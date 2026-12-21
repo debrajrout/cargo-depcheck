@@ -423,6 +423,99 @@ fn upgrade_help_documents_the_safety_controls() {
 }
 
 #[test]
+fn analysis_scope_resolves_features_and_platforms_offline() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    for name in ["app", "base", "extra", "win", "linux"] {
+        let path = root.join(name);
+        fs::create_dir_all(path.join("src")).unwrap();
+        fs::write(path.join("src/lib.rs"), "").unwrap();
+        fs::write(
+            path.join("Cargo.toml"),
+            format!("[package]\nname = '{name}'\nversion = '0.1.0'\nedition = '2021'\n"),
+        )
+        .unwrap();
+    }
+    let manifest = root.join("app/Cargo.toml");
+    let mut contents = fs::read_to_string(&manifest).unwrap();
+    contents.push_str(
+        r#"
+[features]
+default = ["dep:base"]
+extras = ["dep:extra"]
+[dependencies]
+base = { path = "../base", optional = true }
+extra = { path = "../extra", optional = true }
+[target.'cfg(windows)'.dependencies]
+win = { path = "../win" }
+[target.'cfg(target_os = "linux")'.dependencies]
+linux = { path = "../linux" }
+"#,
+    );
+    fs::write(&manifest, contents).unwrap();
+    let run = |flags: &[&str]| {
+        let mut cmd = depcheck();
+        cmd.args(["depcheck", "--manifest-path"])
+            .arg(&manifest)
+            .args(["--offline", "--no-advisories", "--json", "--threshold", "0"])
+            .args(flags);
+        cmd
+    };
+    let names = |flags: &[&str]| {
+        let result = run(flags).assert().success();
+        let json: serde_json::Value = serde_json::from_slice(&result.get_output().stdout).unwrap();
+        let mut names: Vec<_> = json["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item["name"].as_str().unwrap().to_owned())
+            .collect();
+        names.sort();
+        names
+    };
+    assert_eq!(names(&[]), ["base", "linux", "win"]);
+    assert_eq!(names(&["--no-default-features"]), ["linux", "win"]);
+    assert_eq!(
+        names(&["--all-features"]),
+        ["base", "extra", "linux", "win"]
+    );
+    assert_eq!(
+        names(&[
+            "--no-default-features",
+            "-F",
+            "extras",
+            "--target",
+            "x86_64-unknown-linux-gnu"
+        ]),
+        ["extra", "linux"]
+    );
+    assert_eq!(
+        names(&["--target", "x86_64-pc-windows-msvc", "--frozen"]),
+        ["base", "win"]
+    );
+    run(&["--features", "missing"]).assert().code(4);
+    run(&["explain", "extra", "--features", "extras"])
+        .assert()
+        .success();
+}
+
+#[test]
+fn analysis_scope_rejects_partial_upgrade_verification() {
+    for flag in [
+        "--features=extras",
+        "--all-features",
+        "--no-default-features",
+        "--target=wasm32-unknown-unknown",
+    ] {
+        depcheck()
+            .args(["depcheck", "upgrade", "--compatible", flag])
+            .assert()
+            .code(2)
+            .stderr(predicate::str::contains("cannot be used"));
+    }
+}
+
+#[test]
 fn upgrade_requires_explicit_compatible_mode() {
     depcheck()
         .args(["depcheck", "upgrade"])

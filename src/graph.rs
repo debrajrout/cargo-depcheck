@@ -99,10 +99,13 @@ pub struct KindOptions {
     pub include_dev: bool,
 }
 
-/// Which cargo-standard consistency flags to pass through to the
-/// underlying `cargo metadata` call.
+/// Cargo resolution options for the underlying `cargo metadata` call.
 #[derive(Debug, Clone, Copy, Default)]
-pub struct LoadOptions {
+pub struct LoadOptions<'a> {
+    pub features: &'a [String],
+    pub all_features: bool,
+    pub no_default_features: bool,
+    pub target: Option<&'a str>,
     pub offline: bool,
     pub locked: bool,
     pub frozen: bool,
@@ -280,7 +283,7 @@ fn included_edges(
 /// config, P2-5).
 pub fn load(
     manifest_path: Option<&Path>,
-    options: LoadOptions,
+    options: LoadOptions<'_>,
     kinds: KindOptions,
 ) -> Result<(Vec<DependencyNode>, cargo_metadata::Metadata)> {
     let mut cmd = MetadataCommand::new();
@@ -289,6 +292,18 @@ pub fn load(
     }
 
     let mut extra = Vec::new();
+    for features in options.features {
+        extra.push(format!("--features={features}"));
+    }
+    if options.all_features {
+        extra.push("--all-features".into());
+    }
+    if options.no_default_features {
+        extra.push("--no-default-features".into());
+    }
+    if let Some(target) = options.target {
+        extra.push(format!("--filter-platform={target}"));
+    }
     if options.frozen {
         extra.push("--frozen".to_string());
     } else {

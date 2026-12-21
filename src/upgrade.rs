@@ -136,7 +136,15 @@ pub async fn run(mut args: Args, upgrade_args: &UpgradeArgs) -> Result<()> {
 }
 
 fn validate_flags(args: &Args, upgrade_args: &UpgradeArgs) {
-    let incompatible = if args.locked {
+    let incompatible = if !args.features.is_empty() {
+        Some("--features")
+    } else if args.all_features {
+        Some("--all-features")
+    } else if args.no_default_features {
+        Some("--no-default-features")
+    } else if args.target.is_some() {
+        Some("--target")
+    } else if args.locked {
         Some("--locked")
     } else if args.frozen {
         Some("--frozen")

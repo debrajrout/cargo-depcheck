@@ -352,8 +352,20 @@ and design rationale.
 
 Run `cargo depcheck --help` for the version installed on your machine.
 
+To check a Linux build with only the `tls` feature enabled, run
+`cargo depcheck --target x86_64-unknown-linux-gnu --no-default-features -F tls`.
+The same options work with `explain`. Without them, Cargo resolves default
+features and dependencies for all platforms. These options filter Cargo's
+metadata graph. They do not compile the target. Use separate baselines for
+different configurations. `upgrade` rejects these options because its
+verification uses the workspace's default configuration.
+
 | Flag | What it does |
 |------|--------------|
+| `-F`, `--features FEATURES` | Enable features by name. Repeat the flag or separate names with spaces or commas. |
+| `--all-features` | Enable all Cargo features |
+| `--no-default-features` | Disable default features |
+| `--target TRIPLE` | Filter Cargo's resolved graph to one target platform |
 | `--threshold N` | Display crates scoring ≥ N (0–100, default 40). CI still evaluates hidden warnings. |
 | `--top N` | Display only the N highest-scoring crates; does not weaken `--fail-on` |
 | `--ignore CRATE` | Skip a crate — repeat for multiple |

@@ -1,6 +1,6 @@
 use anyhow::{Context, Result};
-use chrono::Utc;
 use clap::{CommandFactory, Parser};
+use jiff::Timestamp;
 
 mod advisories;
 mod analyze;
@@ -14,13 +14,49 @@ mod registry;
 mod report;
 mod sarif;
 mod score;
+mod storage;
 mod upgrade;
 
 #[tokio::main]
-async fn main() -> Result<()> {
+async fn main() -> std::process::ExitCode {
+    match run().await {
+        Ok(()) => std::process::ExitCode::SUCCESS,
+        Err(error) => {
+            let kind = error
+                .downcast_ref::<Failure>()
+                .copied()
+                .unwrap_or(Failure::Analysis);
+            eprintln!("error: {error:#}");
+            std::process::ExitCode::from(kind as u8)
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+#[repr(u8)]
+pub(crate) enum Failure {
+    Analysis = 4,
+    Upgrade = 5,
+    Recovery = 6,
+}
+
+impl std::fmt::Display for Failure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Analysis => "analysis failed",
+            Self::Upgrade => "upgrade failed",
+            Self::Recovery => "lockfile recovery required",
+        })
+    }
+}
+
+async fn run() -> Result<()> {
     let cli::Cargo {
         cmd: cli::CargoCommand::Depcheck(mut args),
     } = cli::Cargo::parse();
+
+    // Cargo's --frozen also applies to our own registry and RustSec clients.
+    args.offline |= args.frozen;
 
     if let Some(command) = args.utility.take() {
         return match command {
@@ -42,7 +78,7 @@ async fn main() -> Result<()> {
                     dry_run,
                     no_verify,
                 };
-                upgrade::run(&args, &upgrade_args).await
+                upgrade::run(args, &upgrade_args).await
             }
             utility => run_utility_command(utility),
         };
@@ -56,8 +92,6 @@ async fn main() -> Result<()> {
     });
     let machine_readable = format.is_machine_readable();
     validate_baseline_flags(&args);
-    let now = Utc::now();
-    let mut analysis = analyze::run(&args, machine_readable, now).await?;
 
     // Baseline comparison, before any rendering: the gate counts have to be
     // computed over the whole analyzed set, while the marks the reports show
@@ -72,21 +106,12 @@ async fn main() -> Result<()> {
                 std::process::exit(2);
             }
         });
+    let now = Timestamp::now();
+    let mut analysis = analyze::run(&args, machine_readable, now).await?;
     let delta = baseline.as_ref().map(|loaded| {
         baseline::warn_on_threshold_mismatch(loaded, analysis.threshold);
 
-        // Compared against the population a baseline can actually contain:
-        // what this run reports, plus every WARN/CRITICAL regardless of the
-        // threshold. The second half preserves the rule that `--threshold`
-        // controls display only — raising it must never hide a new warning
-        // from `--fail-on` — while the first keeps a notice-level crate the
-        // baseline never listed from being announced as new.
-        let comparable = analysis.all_findings.iter().filter(|finding| {
-            !analysis.ignored_names.contains(&finding.node.name)
-                && (score::rounded(finding.risk.total) >= analysis.threshold
-                    || finding.risk.level >= score::RiskLevel::Warn)
-        });
-        let delta = baseline::diff(loaded, comparable);
+        let delta = baseline::diff(loaded, analysis.baseline_findings());
         baseline::apply(loaded, &mut analysis.visible_findings);
         delta
     });
@@ -95,7 +120,7 @@ async fn main() -> Result<()> {
         .zip(delta.as_ref())
         .map(|(loaded, delta)| baseline::summary_line(loaded, delta));
 
-    let json_report = |analysis: &analyze::Analysis| {
+    let json_report = |findings: &[report::Finding]| {
         let project = report::JsonProject {
             name: analysis.metadata.root_package().map(|p| p.name.to_string()),
             manifest_path: analysis
@@ -111,7 +136,7 @@ async fn main() -> Result<()> {
                 }),
         };
         report::to_json(
-            &analysis.visible_findings,
+            findings,
             &analysis.meta_map,
             now,
             &analysis.summary,
@@ -121,6 +146,10 @@ async fn main() -> Result<()> {
                 duplicates: analysis.duplicates.clone(),
                 ignored: analysis.ignored_with_reason.clone(),
                 project,
+                advisory_db_age_seconds: analysis
+                    .db
+                    .as_ref()
+                    .and_then(|db| advisories::age_seconds(db, now)),
                 advisory_db_commit: analysis.db.as_ref().and_then(advisories::commit_hash),
             },
         )
@@ -128,17 +157,21 @@ async fn main() -> Result<()> {
 
     // Written before this run's own exit code is applied, so a gating run that
     // fails still leaves the baseline it was asked to record.
-    if let Some(path) = args.write_baseline.as_deref() {
-        let text = report::render_json(&json_report(&analysis))?;
-        std::fs::write(path, format!("{text}\n"))
+    let incomplete_baseline = analysis.degraded && args.write_baseline.is_some();
+    if incomplete_baseline {
+        eprintln!("error: refusing to write a baseline from incomplete data");
+    } else if let Some(path) = args.write_baseline.as_deref() {
+        let findings: Vec<_> = analysis.baseline_findings().cloned().collect();
+        let text = report::render_json(&json_report(&findings))?;
+        storage::replace(path, format!("{text}\n").as_bytes())
             .with_context(|| format!("failed to write the baseline to {}", path.display()))?;
         status_print(
             machine_readable,
             args.quiet,
             format!(
                 "  wrote baseline with {} {} to {}",
-                analysis.visible_findings.len(),
-                plural(analysis.visible_findings.len(), "finding", "findings"),
+                findings.len(),
+                plural(findings.len(), "finding", "findings"),
                 path.display()
             ),
         );
@@ -146,7 +179,10 @@ async fn main() -> Result<()> {
 
     match format {
         cli::OutputFormat::Json => {
-            println!("{}", report::render_json(&json_report(&analysis))?);
+            println!(
+                "{}",
+                report::render_json(&json_report(&analysis.visible_findings))?
+            );
         }
         cli::OutputFormat::Markdown => {
             let project = analysis.metadata.root_package().map(|p| p.name.to_string());
@@ -199,11 +235,38 @@ async fn main() -> Result<()> {
     };
     let code = exit_code(
         analysis.degraded,
-        args.allow_incomplete,
+        args.allow_incomplete && !incomplete_baseline,
         analysis.fail_on,
         critical,
         warnings,
     );
+    if code == 0
+        && analysis.fail_on_security.is_some_and(|minimum| {
+            analysis.baseline_findings().any(|f| {
+                if baseline
+                    .as_ref()
+                    .is_some_and(|b| b.classify(f) == baseline::BaselineState::Known)
+                {
+                    return false;
+                }
+                f.advisories.iter().any(|a| {
+                    let hit = a.metadata.informational.is_none()
+                        && advisories::meets_policy(a.severity(), minimum);
+                    if hit {
+                        eprintln!(
+                            "security policy failed for {} {} ({})",
+                            f.node.name,
+                            f.node.version,
+                            a.id()
+                        );
+                    }
+                    hit
+                })
+            })
+        })
+    {
+        std::process::exit(1);
+    }
     if code != 0 {
         std::process::exit(code);
     }

@@ -49,3 +49,45 @@ pub fn lookup(db: &Database, name: &str, version: &Version) -> Vec<Advisory> {
 
     db.query(&query).into_iter().cloned().collect()
 }
+
+pub fn meets_policy(
+    severity: Option<rustsec::advisory::Severity>,
+    minimum: crate::cli::SecurityLevel,
+) -> bool {
+    use crate::cli::SecurityLevel as Level;
+    use rustsec::advisory::Severity;
+    let level = match severity {
+        Some(Severity::Critical) => Level::Critical,
+        Some(Severity::High) => Level::High,
+        Some(Severity::Medium) => Level::Medium,
+        Some(Severity::Low) => Level::Low,
+        Some(Severity::None) | None => return true,
+    };
+    level >= minimum
+}
+
+#[test]
+fn security_gate_is_independent_of_health_score() {
+    use crate::cli::SecurityLevel as Level;
+    use rustsec::advisory::Severity;
+    assert!(meets_policy(Some(Severity::Critical), Level::Critical));
+    assert!(meets_policy(Some(Severity::High), Level::High));
+    assert!(!meets_policy(Some(Severity::Medium), Level::High));
+    assert!(meets_policy(None, Level::Critical));
+}
+
+pub fn age_seconds(db: &Database, now: jiff::Timestamp) -> Option<u64> {
+    let committed = db.latest_commit()?.timestamp.unix_timestamp();
+    u64::try_from(now.as_second().saturating_sub(committed)).ok()
+}
+
+pub fn fresh(age: Option<u64>, hours: u32) -> bool {
+    age.is_some_and(|s| s <= u64::from(hours) * 3600)
+}
+
+#[test]
+fn advisory_age_requires_a_known_timestamp_within_limit() {
+    assert!(fresh(Some(3600), 1));
+    assert!(!fresh(Some(3601), 1));
+    assert!(!fresh(None, 1));
+}

@@ -1,4 +1,4 @@
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use rustsec::advisory::{Advisory, Category, Informational, Severity};
 use semver::Version;
 
@@ -63,7 +63,7 @@ pub fn compute(
     node: &DependencyNode,
     meta: Option<&Metadata>,
     advisories: &[Advisory],
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> RiskScore {
     let yanked = meta.is_some_and(|m| m.is_yanked(&node.version));
     let security = security_points(advisories, yanked);
@@ -71,7 +71,8 @@ pub fn compute(
         .map(|m| version_lag_points(&node.version, m.latest_stable()))
         .unwrap_or(0.0);
     let maintenance = meta
-        .map(|m| maintenance_points((now - m.updated_at).num_days()))
+        .and_then(|m| m.updated_at)
+        .map(|published| maintenance_points(now.duration_since(published).as_secs() / 86400))
         .unwrap_or(0.0);
     let graph_multiplier = graph_multiplier(node.transitive_dependent_count);
 
@@ -434,7 +435,7 @@ mod tests {
         node_a.name = "same-crate-small-project".into();
         node_b.name = "same-crate-huge-project".into();
 
-        let now: DateTime<Utc> = "2026-01-01T00:00:00Z".parse().unwrap();
+        let now: Timestamp = "2026-01-01T00:00:00Z".parse().unwrap();
         let a = compute(&node_a, None, &[], now);
         let b = compute(&node_b, None, &[], now);
         assert_eq!(a.total, b.total);
@@ -453,7 +454,7 @@ mod tests {
             depth: 1,
             dependent_count,
             transitive_dependent_count,
-            is_registry: true,
+            source: "crates.io".into(),
             kind: crate::graph::NodeKind::Normal,
         }
     }
@@ -504,10 +505,10 @@ mod tests {
             newest_version: Version::new(2, 0, 0),
             max_stable_version: Some(Version::new(2, 0, 0)),
             stable_versions: vec![Version::new(2, 0, 0)],
-            updated_at: Utc::now(),
+            updated_at: Some(Timestamp::now()),
             yanked_versions: vec![Version::new(1, 0, 0)],
         };
-        let now = Utc::now();
+        let now = Timestamp::now();
 
         let risk = compute(&node, Some(&meta), &[], now);
         assert_eq!(risk.security, YANKED_POINTS);
@@ -521,10 +522,10 @@ mod tests {
             newest_version: Version::new(2, 0, 0),
             max_stable_version: Some(Version::new(2, 0, 0)),
             stable_versions: vec![Version::new(2, 0, 0)],
-            updated_at: Utc::now(),
+            updated_at: Some(Timestamp::now()),
             yanked_versions: vec![Version::new(1, 0, 0)],
         };
-        let now = Utc::now();
+        let now = Timestamp::now();
 
         let risk = compute(&node, Some(&meta), &[], now);
         assert_eq!(risk.security, 0.0);

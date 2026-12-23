@@ -243,7 +243,7 @@ These match how the existing code is written:
 - Compatible upgrades are selected from stable, non-yanked sparse-index
   versions, but Cargo remains the authority: every exact update is preflighted
   before the lockfile transaction begins
-- `rustsec` **0.33+** required (CVSS 4.0 advisories in current advisory-db)
+- Keep RustSec compatible with current advisory records and the project's Rust 1.91 minimum.
 
 ---
 

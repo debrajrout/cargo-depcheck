@@ -20,3 +20,7 @@ that Pagefind generated the search index.
 The initial release is served from the root of the `gh-pages` branch.
 The Documentation site workflow checks pull requests and deploys the built
 `../site/` artifact from main. Use the workflow on main for subsequent updates.
+
+The SVG optimizer uses overrides for css-select and css-what to pick up
+security fixes. Recheck them when upgrading Astro or SVGO. Run `npm audit`
+and build from a clean checkout before removing the overrides.

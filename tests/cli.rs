@@ -764,10 +764,13 @@ fn warm_up_cache() {
 /// isolates that one real-network dependency the same way `warm_up_cache`
 /// does for the registry side.
 fn warm_up_advisory_db() {
-    depcheck()
-        .args(["depcheck", "--manifest-path", NO_DEPS_MANIFEST])
-        .output()
-        .expect("warm-up advisory fetch failed to even run");
+    static WARM: std::sync::Once = std::sync::Once::new();
+    WARM.call_once(|| {
+        depcheck()
+            .args(["depcheck", "--manifest-path", NO_DEPS_MANIFEST])
+            .assert()
+            .success();
+    });
 }
 
 #[test]

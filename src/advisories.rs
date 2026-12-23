@@ -3,10 +3,47 @@ use rustsec::advisory::Advisory;
 use rustsec::database::Query;
 use rustsec::{Collection, Database, Repository};
 use semver::Version;
+use std::{path::Path, time::Duration};
+use tame_index::{index::FileLock, utils::flock::LockOptions};
 
 /// Fetch the RustSec advisory database from GitHub, refreshing the local cache when stale.
 pub fn load() -> Result<Database> {
-    Database::fetch().context("failed to fetch RustSec advisory database")
+    Repository::fetch_default_repo().context("failed to fetch RustSec advisory database")?;
+    load_cached()
+}
+
+// RustSec holds its exclusive lock during checkout but drops it before parsing.
+// Hold the matching shared lock from repository open through the final read.
+fn cache_read_lock(path: &Path) -> Result<Option<FileLock>> {
+    let lock = tame_index::Path::from_path(path)
+        .context("invalid advisory cache path")?
+        .with_extension("lock");
+    // A manually provisioned, read-only clone may have no RustSec lock file.
+    if !lock.try_exists()? {
+        return Ok(None);
+    }
+    LockOptions::new(&lock)
+        .shared()
+        .lock(|_| Some(Duration::from_secs(30)))
+        .map(Some)
+        .context("failed to acquire RustSec advisory cache read lock")
+}
+
+#[test]
+fn advisory_readers_share_the_cache_but_exclude_refreshes() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("advisory-db");
+    assert!(cache_read_lock(&path).unwrap().is_none());
+    let lock = tame_index::Path::from_path(&path)
+        .unwrap()
+        .with_extension("lock");
+    let writer = LockOptions::new(&lock).exclusive(false);
+    drop(writer.try_lock().unwrap());
+    let first = cache_read_lock(&path).unwrap().unwrap();
+    let second = cache_read_lock(&path).unwrap().unwrap();
+    assert!(writer.try_lock().is_err());
+    drop((first, second));
+    assert!(writer.try_lock().is_ok());
 }
 
 /// Open the locally cached advisory database without contacting the network.
@@ -17,6 +54,7 @@ pub fn load() -> Result<Database> {
 /// checkout, neither touches the network.
 pub fn load_cached() -> Result<Database> {
     let path = Repository::default_path();
+    let _guard = cache_read_lock(&path)?;
     let repo = Repository::open(&path).with_context(|| {
         format!(
             "failed to open cached advisory database at {} — run without --no-fetch first",

@@ -1,5 +1,11 @@
 blank_issues_enabled: false
 contact_links:
+  - name: Report a security vulnerability privately
+    url: https://github.com/debrajrout/cargo-depcheck/security/advisories/new
+    about: Use a private advisory for security issues in the CLI, Action or release process.
+  - name: Read the troubleshooting guide
+    url: https://debrajrout.github.io/cargo-depcheck/troubleshooting/
+    about: Check installation, offline mode, missing dependencies and CI failures.
   - name: Question or discussion
     url: https://github.com/debrajrout/cargo-depcheck/discussions
     about: Ask a question or start a discussion instead of filing an issue.

@@ -1,0 +1,22 @@
+{
+  "name": "cargo-depcheck-docs",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node sync.mjs && astro dev",
+    "build": "node sync.mjs && astro build && node check.mjs",
+    "preview": "astro preview"
+  },
+  "dependencies": {
+    "@astrojs/starlight": "0.43.4",
+    "@fontsource-variable/instrument-sans": "5.3.1",
+    "@fontsource-variable/jetbrains-mono": "5.3.1",
+    "astro": "7.5.3"
+  },
+  "overrides": {
+    "svgo": {
+      "css-what": "8.1.0",
+      "css-select": "7.0.0"
+    }
+  }
+}

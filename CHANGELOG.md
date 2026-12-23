@@ -9,12 +9,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Reports and explanations accept Cargo feature flags, target triples and workspace package selection.
+- The documentation site includes search, a CLI reference and troubleshooting guides.
+- Release automation checks the tag, crate contents and checksums of all five target archives.
+
+- JSON schema 5 includes dependency source identity and advisory database age.
+- Security severity and advisory freshness can be enforced independently.
+- Exit codes 4, 5 and 6 distinguish analysis, upgrade and recovery failures.
 - The GitHub Action accepts `version: local`, which skips the release download
   and runs a `cargo-depcheck` already on `PATH` — for a job that installed it
   with `cargo install`, a vendored binary, or a runner with no access to
   GitHub releases.
 
 ### Fixed
+
+- Metadata and RustSec matches are restricted to crates.io sources.
+- Missing publication dates remain unknown and receive no age penalty.
+- Registry requests run up to 16 at a time and keep completed results on timeout.
+- SARIF reports use relative paths and put CVSS scores on vulnerability rules.
+- The Action checks downloaded release digests and binary versions.
+
+- Upgrade analysis requires a current lockfile, including during dry runs.
+  Upgrades create an exclusive backup and retain it if rollback fails.
+- Frozen mode uses local caches for both registry and RustSec data.
+- Saved baselines retain warnings and critical findings hidden by the display
+  threshold. Incomplete scans cannot overwrite a baseline.
+- Invalid baselines and thresholds outside the finite 0–100 range are rejected.
 
 - **CI could not test an Action input before the release that added it.** The
   dogfood job runs this checkout's `action.yml`, but that action installs the

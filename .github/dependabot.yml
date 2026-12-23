@@ -4,7 +4,18 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
-    open-pull-requests-limit: 10
+    open-pull-requests-limit: 5
+    groups:
+      rust-patches:
+        update-types: [patch]
+
+  - package-ecosystem: "npm"
+    directory: "/docs-site"
+    schedule:
+      interval: "weekly"
+    groups:
+      docs-dependencies:
+        update-types: [minor, patch]
 
   - package-ecosystem: "github-actions"
     directory: "/"

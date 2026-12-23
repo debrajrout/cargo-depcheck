@@ -26,7 +26,7 @@ body:
     id: output
     attributes:
       label: Relevant output
-      description: Paste the terminal output, error message, or report. This will be rendered as a code block.
+      description: Remove credentials, private registry URLs and internal paths before sharing output.
       render: shell
     validations:
       required: false
@@ -36,7 +36,7 @@ body:
     attributes:
       label: cargo-depcheck version
       description: Output of `cargo depcheck --version`
-      placeholder: "0.1.0"
+      placeholder: "0.4.0"
     validations:
       required: true
 

@@ -6,9 +6,10 @@
 
 <!-- e.g. `cargo test`, ran `cargo depcheck` against a real project, added a fixture in tests/fixtures/ -->
 
-## Checklist
+## Compatibility and rollout
 
-- [ ] `cargo test` passes
-- [ ] `cargo clippy` is clean
-- [ ] `cargo fmt` applied
+<!-- Describe changes to the CLI, report schema, Action, Rust version or lockfile behavior. -->
+
+- [ ] Added regression coverage where applicable
+- [ ] Checked logs and examples for credentials and private data
 - [ ] Updated README/docs if behavior or CLI flags changed

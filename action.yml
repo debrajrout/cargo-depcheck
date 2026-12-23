@@ -153,7 +153,7 @@ runs:
         fi
 
         if [ "$version" = "latest" ]; then
-          if ! release=$(curl -fsSL "${auth[@]}" https://api.github.com/repos/debrajrout/cargo-depcheck/releases/latest); then
+          if ! release=$(curl -fsSL --retry 3 --connect-timeout 10 --max-time 60 "${auth[@]}" https://api.github.com/repos/debrajrout/cargo-depcheck/releases/latest); then
             echo "::error::Could not resolve the latest cargo-depcheck release. Pin an explicit 'version:' or retry."
             exit 1
           fi
@@ -164,6 +164,10 @@ runs:
           fi
         fi
 
+        if [[ ! "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([+-][A-Za-z0-9.-]+)?$ ]]; then
+          echo "::error::Expected a release tag such as v0.4.0"
+          exit 1
+        fi
         os="$(uname -s)"
         arch="$(uname -m)"
         ext="tar.gz"
@@ -185,12 +189,22 @@ runs:
         esac
 
         url="https://github.com/debrajrout/cargo-depcheck/releases/download/${version}/cargo-depcheck-${version}-${target}.${ext}"
-        install_dir="$RUNNER_TEMP/cargo-depcheck-bin"
-        mkdir -p "$install_dir"
-        archive="$RUNNER_TEMP/cargo-depcheck.$ext"
+        install_dir=$(mktemp -d "$RUNNER_TEMP/cargo-depcheck.XXXXXXXX")
+        archive="$install_dir/archive.$ext"
 
         echo "Downloading $url"
-        curl -fsSL "$url" -o "$archive"
+        curl -fsSL --retry 3 --connect-timeout 10 --max-time 120 "$url" -o "$archive"
+        curl -fsSL --retry 3 --connect-timeout 10 --max-time 60 "${url%.$ext}.sha256" -o "$archive.sha256"
+        expected=$(awk 'NR == 1 {print $1}' "$archive.sha256")
+        if command -v sha256sum >/dev/null; then
+          actual=$(sha256sum "$archive" | awk '{print $1}')
+        else
+          actual=$(shasum -a 256 "$archive" | awk '{print $1}')
+        fi
+        if [[ ! "$expected" =~ ^[0-9a-f]{64}$ || "$actual" != "$expected" ]]; then
+          echo "::error::Release archive SHA-256 verification failed"
+          exit 1
+        fi
 
         if [ "$ext" = "zip" ]; then
           unzip -q "$archive" -d "$install_dir"
@@ -199,6 +213,10 @@ runs:
         fi
         chmod +x "$install_dir/$bin_name" 2>/dev/null || true
 
+        if [[ "$("$install_dir/$bin_name" depcheck --version)" != "cargo-depcheck ${version#v}" ]]; then
+          echo "::error::Downloaded binary version does not match $version"
+          exit 1
+        fi
         echo "$install_dir" >> "$GITHUB_PATH"
 
     # Runs (and, if it finds nothing to upload, is skipped) before the gating
@@ -244,7 +262,7 @@ runs:
 
     - name: Upload SARIF to the Security tab
       if: inputs.sarif == 'true' && steps.sarif.outputs.sarif-path != ''
-      uses: github/codeql-action/upload-sarif@v4
+      uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
       with:
         sarif_file: ${{ steps.sarif.outputs.sarif-path }}
         category: ${{ inputs.sarif-category }}

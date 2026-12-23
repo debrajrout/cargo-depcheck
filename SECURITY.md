@@ -1,37 +1,21 @@
 # Security policy
 
-## Reporting a vulnerability in cargo-depcheck
+## Report a vulnerability privately
 
-If you believe you have found a security vulnerability in **this tool** (not in
-a third-party crate that depcheck reports on), please report it responsibly.
+Use [GitHub private vulnerability reporting](https://github.com/debrajrout/cargo-depcheck/security/advisories/new) for a security issue in the CLI, GitHub Action, release archives or publishing process. Keep sensitive details out of public issues and discussions.
 
-**Do not open a public GitHub issue for security bugs.**
+Include the affected version or commit, OS, steps to reproduce, expected behavior and potential impact. Use a minimal example with test data. Redact tokens, private registry URLs and proprietary manifests. If a credential was exposed, revoke it promptly.
 
-Instead, email **debaraj@zoop.one** with:
-
-- A description of the vulnerability
-- Steps to reproduce
-- Impact assessment (if known)
-- Your suggested fix (optional)
-
-You should receive a response within **7 days**. We will work with you on a fix
-and coordinated disclosure before any public announcement.
-
-## What this policy covers
-
-| In scope | Out of scope |
-|----------|--------------|
-| Bugs in cargo-depcheck source code | CVEs in your project's dependencies |
-| Credential leaks, unsafe network handling | RustSec advisories depcheck surfaces |
-| JSON/CLI output injection issues | crates.io or RustSec upstream issues |
-
-For vulnerabilities **in your dependencies**, use [RustSec](https://rustsec.org/)
-and `cargo audit` — that is what depcheck helps you triage, not what this policy
-covers.
+We aim to acknowledge reports within seven days. Maintainers will coordinate investigation, fixes and disclosure with the reporter through the private advisory.
 
 ## Supported versions
 
-| Version | Supported |
-|---------|-----------|
-| latest on `main` | yes |
-| older releases | best-effort |
+The current stable release and main receive priority. Older releases are handled on a best-effort basis. Check the [latest release](https://github.com/debrajrout/cargo-depcheck/releases/latest) and [published advisories](https://github.com/debrajrout/cargo-depcheck/security/advisories).
+
+## Scope
+
+Report unsafe lockfile handling, credential disclosure, untrusted output injection or release integrity problems here. If cargo-depcheck reports an advisory in a dependency, follow that project's security policy or consult [RustSec](https://rustsec.org/). A health score alone cannot establish whether your application is exploitable.
+
+## Running checks
+
+Review manifests and Cargo configuration before working with an unfamiliar project. Use isolated runners without production credentials for untrusted changes. Upgrade verification runs Cargo builds, which can execute build scripts. Keep CI permissions read-only unless a specific integration needs more access.

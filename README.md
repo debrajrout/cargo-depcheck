@@ -5,6 +5,8 @@
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](LICENSE-MIT)
 [![MSRV: 1.91](https://img.shields.io/badge/rustc-1.91%2B-orange.svg)](https://releases.rs/docs/1.91.0/)
 
+[Quick start](https://debrajrout.github.io/cargo-depcheck/quickstart/) · [CLI reference](https://debrajrout.github.io/cargo-depcheck/commands/) · [Releases](https://github.com/debrajrout/cargo-depcheck/releases) · [Support](SUPPORT.md) · [Roadmap](ROADMAP.md)
+
 **Your dependency tree has 300 crates. You have time for three.**
 
 `cargo-depcheck` is a dependency-health report for Rust projects. It combines
@@ -23,6 +25,8 @@ this old?”. `cargo depcheck` answers the follow-up question:
 [Compared to cargo-audit, cargo-outdated, and cargo-deny](https://debrajrout.github.io/cargo-depcheck/vs-cargo-audit.html)
 
 ## Quick start
+
+The [public guide](https://debrajrout.github.io/cargo-depcheck/) covers the released CLI. This README follows development. Check the [unreleased changes](CHANGELOG.md#unreleased) and `cargo depcheck --help` before using newer flags in CI.
 
 ```sh
 cargo install cargo-depcheck
@@ -480,7 +484,7 @@ for your work.
 **Scoring feedback is especially welcome** — if a ranking feels wrong for
 your project, that's a bug report worth filing.
 
-[Code of Conduct](CODE_OF_CONDUCT.md) · [Security policy](SECURITY.md)
+[Governance](GOVERNANCE.md) · [Release process](RELEASING.md) · [Code of Conduct](CODE_OF_CONDUCT.md) · [Security policy](SECURITY.md)
 
 ## License
 

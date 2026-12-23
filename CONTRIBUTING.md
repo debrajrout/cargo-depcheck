@@ -105,20 +105,10 @@ after consistent helpful participation.
 
 **Responsibilities:**
 - Review PRs for correctness, scope, and project direction
-- Cut releases and update version/changelog when appropriate — tag a commit
-  `vX.Y.Z` and push it; the release workflow builds binaries for all
-  targets, creates the GitHub Release, and publishes to crates.io
-  automatically. **Requires a `CRATES_IO_TOKEN` repository secret** (an
-  API token from https://crates.io/settings/tokens with publish scope for
-  this crate) — not yet configured as of this writing.
+- Follow the [release guide](RELEASING.md) for CLI and GitHub Action releases.
 - Enforce Code of Conduct
 - Make final calls on scoring formula changes and breaking JSON schema bumps
 - Welcome new contributors and unblock stuck PRs
-- After the **first** tagged release exists, create and push a floating
-  `v1` tag pointing at it (`git tag -f v1 v0.2.0 && git push -f origin v1`),
-  and move `v1` forward after each subsequent v1.x.y release. This is what
-  makes `uses: debrajrout/cargo-depcheck@v1` (see `action.yml`, README)
-  resolve to a real release instead of erroring — it doesn't exist yet.
 
 **Becoming a maintainer:** there is no application form. Long-term contributors
 who review others' work, improve docs, and show good judgment may be invited.
@@ -179,17 +169,21 @@ cargo run -- depcheck --manifest-path /path/to/Cargo.toml
 cargo run -- depcheck --threshold 30
 ```
 
-### Quality checks (run before every PR)
+### Quality checks
+
+Start with a focused regression such as `cargo test --locked --test cli analysis_scope`.
+For changes across multiple areas, run the checks below or use `make check`
+with Python 3.11+, Make and cargo-deny installed.
 
 ```sh
-cargo test
-cargo clippy --all-targets --all-features -- -D warnings
-cargo fmt --all
+cargo test --all-features --locked
+cargo clippy --all-targets --all-features --locked -- -D warnings
+cargo fmt --all -- --check
+cargo deny check
 ```
 
-CI runs the same checks on **Linux, macOS, and Windows**.
-
----
+CI runs tests on Linux, macOS and Windows. See the [site guide](docs-site/README.md)
+for documentation checks and [governance](GOVERNANCE.md) for review expectations.
 
 ## Project structure
 
@@ -208,8 +202,7 @@ src/
 
 tests/
 ├── cli.rs          End-to-end CLI behavior via the real binary (assert_cmd)
-└── fixtures/       Local-path-only Cargo workspaces the tests above resolve
-                     against — no network needed to run `cargo metadata` on them
+└── fixtures/       Local workspaces and registry examples requiring a cache warm-up
 ```
 
 **Pipeline:**
@@ -244,9 +237,7 @@ These match how the existing code is written:
   default; `--include-build`/`--include-dev` opt into Build/Dev edges too
   (see `graph::KindOptions`), but the default graph never changes shape
   based on those flags being absent
-- No crates.io fetch concurrency cap — the sparse index (via `tame-index`)
-  has no documented rate limit, unlike the old JSON API this project used
-  to hit; every crate is requested at once
+- Keep registry concurrency bounded and preserve completed results on timeout.
 - Registry fetch errors make the analysis incomplete; path/git dependencies
   are explicitly classified as not applicable
 - Compatible upgrades are selected from stable, non-yanked sparse-index
@@ -261,7 +252,7 @@ These match how the existing code is written:
 ### 1. Fork and branch
 
 ```sh
-git checkout -main
+git switch main
 git pull origin main
 git checkout -b fix/my-change
 ```
@@ -281,7 +272,7 @@ multiplier at 1.0.
 
 ### 3. Open a pull request
 
-- Fill in the [PR template](.github/pull_request_template.md)
+- Fill in the [PR template](.github/PULL_REQUEST_TEMPLATE.md)
 - Link the issue: `Fixes #123` or `Relates to #456`
 - Ensure CI is green
 - Respond to review feedback — we're here to help you get it merged
@@ -350,7 +341,7 @@ same terms as the project ([MIT](LICENSE-MIT) / [Apache-2.0](LICENSE-APACHE)).
 
 - **Usage questions:** open a [GitHub Discussion](https://github.com/debrajrout/cargo-depcheck/discussions) or an issue with the `question` label
 - **Security:** see [SECURITY.md](SECURITY.md) — do not file public issues for vulns
-- **Conduct concerns:** debaraj@zoop.one
+- **Conduct concerns:** see the [Code of Conduct](CODE_OF_CONDUCT.md#enforcement)
 
 We are glad you are here. Rust's ecosystem stays healthy when people show up —
 even with a one-line doc fix.

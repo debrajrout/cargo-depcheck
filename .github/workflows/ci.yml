@@ -6,10 +6,36 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  packaging:
+    name: release tooling and crate contents
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - run: python3 -m unittest discover -s tools -p 'test_*.py'
+      - run: |
+          set -euo pipefail
+          cargo package --locked --list > "$RUNNER_TEMP/files"
+          for file in README.md LICENSE-MIT LICENSE-APACHE Cargo.lock src/main.rs; do
+            grep -Fxq "$file" "$RUNNER_TEMP/files"
+          done
+          if grep -E '^(docs-site|site|target|\.github)/' "$RUNNER_TEMP/files"; then
+            exit 1
+          fi
+
   test:
     name: test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -18,17 +44,21 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - run: cargo test --all-features --locked
 
   fmt:
     name: fmt
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           components: rustfmt
       - run: cargo fmt --all -- --check
@@ -37,30 +67,36 @@ jobs:
     name: clippy
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           components: clippy
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - run: cargo clippy --all-targets --all-features --locked -- -D warnings
 
   msrv:
     name: msrv (1.91)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@master
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: "1.91"
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - run: cargo build --all-features --locked
 
   deny:
     name: cargo-deny
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: EmbarkStudios/cargo-deny-action@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2
         with:
           command: check
 
@@ -68,9 +104,11 @@ jobs:
     name: lockfile is a fixpoint
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       # A committed Cargo.lock that a bare `cargo metadata` immediately
       # rewrites means the resolved dependency set isn't actually pinned —
       # `--locked` elsewhere in this workflow can't catch that on its own.
@@ -90,7 +128,9 @@ jobs:
     name: dogfood the published Action
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       # fail-on: none so a real dependency finding never blocks an unrelated
       # PR; this job exists to catch the action breaking, not to gate on this
       # repo's own dependency health.
@@ -121,21 +161,17 @@ jobs:
 
   # This one builds the binary from the checkout and hands it to the action via
   # `version: local`, so inputs that depend on unreleased behavior (top,
-  # baseline, the Markdown and comment paths) are exercised before they ship
+  # baseline and Markdown output) are exercised before they ship
   # rather than after.
   dogfood-action-unreleased:
     name: dogfood the Action against this checkout
     runs-on: ubuntu-latest
-    # Lets the comment path actually post on same-repo pull requests. A fork's
-    # token has no write access regardless, which is the case the action
-    # already downgrades to a warning rather than a failure.
-    permissions:
-      contents: read
-      pull-requests: write
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - name: build this checkout's binary and put it on PATH
         run: |
           set -euo pipefail
@@ -150,12 +186,9 @@ jobs:
           version: local
           fail-on: none
           top: 10
-          comment: true
+          comment: false
 
-      # The Markdown and comment steps are `continue-on-error` inside the
-      # action — a comment must never fail someone's build — which means a
-      # broken shell block there would otherwise surface as a warning nobody
-      # reads. Asserting on the outputs here is what makes that code tested.
+      # Markdown rendering is best effort for consumers. Verify its output in CI.
       - name: the action produced a usable Markdown report
         env:
           MARKDOWN_PATH: ${{ steps.depcheck.outputs.markdown-path }}

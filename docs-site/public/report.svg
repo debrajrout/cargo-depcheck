@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="540" height="354" viewBox="0 0 540 354">
+<rect x="1" y="1" width="538" height="352" rx="18" fill="#181b21" stroke="#484b52" stroke-width="2"/>
+<path stroke="#353940" d="M1 48h538M25 300h490"/>
+<circle cx="26" cy="25" r="5" fill="#fe805f"/><circle cx="44" cy="25" r="5" fill="#edbe60"/><circle cx="62" cy="25" r="5" fill="#67cca2"/>
+<g font-family="monospace" font-size="17" fill="#f5f6fa">
+<text x="270" text-anchor="middle" y="30" fill="#bbc1cf" font-size="14">EXAMPLE REPORT</text>
+<text x="26" y="87"><tspan fill="#ff925d">$ </tspan>cargo depcheck --top 3</text>
+<g transform="translate(26 131)"><text font-weight="bold">parser</text><text y="24" fill="#b9c1cd" font-size="15">Advisory · 18 dependents</text><text x="298" fill="#ff846e">84.0</text><rect x="364" y="-12" width="120" height="12" rx="4" fill="#353941"/><rect x="364" y="-12" width="100.8" height="12" rx="4" fill="#ff846e"/></g>
+<g transform="translate(26 197)"><text font-weight="bold">bridge</text><text y="24" fill="#b9c1cd" font-size="15">2 breaking versions behind</text><text x="298" fill="#ffc065">61.5</text><rect x="364" y="-12" width="120" height="12" rx="4" fill="#353941"/><rect x="364" y="-12" width="73.8" height="12" rx="4" fill="#ffc065"/></g>
+<g transform="translate(26 263)"><text font-weight="bold">codec</text><text y="24" fill="#b9c1cd" font-size="15">Last release 342 days ago</text><text x="298" fill="#ffc065">46.4</text><rect x="364" y="-12" width="120" height="12" rx="4" fill="#353941"/><rect x="364" y="-12" width="55.68" height="12" rx="4" fill="#ffc065"/></g>
+<text x="26" y="331" font-size="15" fill="#bbc1cf">1 critical   ·   2 warnings</text></g></svg>

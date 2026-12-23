@@ -1,0 +1,5 @@
+node_modules/
+.astro/
+public/assets/
+public/robots.txt
+src/content/docs/scoring.md

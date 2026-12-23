@@ -13,6 +13,8 @@ keywords = ["cargo", "dependencies", "security", "audit", "maintenance"]
 categories = ["command-line-utilities", "development-tools::cargo-plugins"]
 exclude = [
     ".github/",
+    "docs-site/",
+    "site/",
     "tests/fixtures/",
     "tests/schemas/",
     "IMPLEMENTATION_PLAN.md",

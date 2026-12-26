@@ -102,7 +102,7 @@ pub async fn run(args: &Args, crate_name: &str, max_paths: usize) -> Result<()> 
                     .map(|path| json_path(path.as_slice()))
                     .collect(),
             };
-            println!("{}", serde_json::to_string_pretty(&payload)?);
+            crate::write_report(&format!("{}\n", serde_json::to_string_pretty(&payload)?))?;
         }
         // Markdown shares the human layout: the derivation is a short list of
         // labelled numbers, which reads correctly as an indented code block
@@ -116,7 +116,7 @@ pub async fn run(args: &Args, crate_name: &str, max_paths: usize) -> Result<()> 
                 explanation.write_human(&mut out);
             }
             write_paths(&mut out, crate_name, &paths, max_paths);
-            print!("{out}");
+            crate::write_report(&out)?;
         }
         OutputFormat::Sarif => unreachable!("rejected above"),
     }

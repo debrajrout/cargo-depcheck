@@ -30,6 +30,8 @@ cd your-rust-project
 cargo depcheck
 ```
 
+If you use [cargo-binstall](https://github.com/cargo-bins/cargo-binstall), `cargo binstall cargo-depcheck` installs a prebuilt binary instead of building from source.
+
 The first run downloads registry metadata and the RustSec advisory database.
 Later runs reuse Cargo's caches.
 

@@ -7,7 +7,7 @@
 //! `Option::or`.
 
 use anyhow::{Context, Result};
-use chrono::NaiveDate;
+use jiff::civil::Date;
 use serde::Deserialize;
 
 use crate::cli::FailOn;
@@ -23,6 +23,7 @@ use crate::cli::FailOn;
 struct RawConfig {
     threshold: Option<f64>,
     fail_on: Option<String>,
+    fail_on_security: Option<crate::cli::SecurityLevel>,
     #[serde(default)]
     ignore: Vec<RawIgnoreEntry>,
 }
@@ -43,7 +44,7 @@ struct RawIgnoreEntry {
 pub struct IgnoreEntry {
     pub crate_name: String,
     pub reason: Option<String>,
-    pub expires: Option<NaiveDate>,
+    pub expires: Option<Date>,
     pub is_expired: bool,
 }
 
@@ -51,6 +52,7 @@ pub struct IgnoreEntry {
 pub struct Config {
     pub threshold: Option<f64>,
     pub fail_on: Option<FailOn>,
+    pub fail_on_security: Option<crate::cli::SecurityLevel>,
     pub ignores: Vec<IgnoreEntry>,
 }
 
@@ -64,7 +66,7 @@ pub struct Config {
 pub fn load(
     package_metadata: &serde_json::Value,
     workspace_metadata: &serde_json::Value,
-    today: NaiveDate,
+    today: Date,
 ) -> Result<Config> {
     let raw_value = package_metadata
         .get("depcheck")
@@ -87,10 +89,19 @@ pub fn load(
         .collect::<Result<Vec<_>>>()?;
 
     Ok(Config {
-        threshold: raw.threshold,
+        threshold: raw.threshold.map(validate_threshold).transpose()?,
         fail_on,
+        fail_on_security: raw.fail_on_security,
         ignores,
     })
+}
+
+pub fn validate_threshold(value: f64) -> Result<f64> {
+    anyhow::ensure!(
+        (0.0..=100.0).contains(&value),
+        "threshold must be a finite number between 0 and 100"
+    );
+    Ok(value)
 }
 
 fn parse_fail_on(s: &str) -> Result<FailOn> {
@@ -105,12 +116,12 @@ fn parse_fail_on(s: &str) -> Result<FailOn> {
     }
 }
 
-fn parse_ignore_entry(entry: RawIgnoreEntry, today: NaiveDate) -> Result<IgnoreEntry> {
+fn parse_ignore_entry(entry: RawIgnoreEntry, today: Date) -> Result<IgnoreEntry> {
     let expires = entry
         .expires
         .as_deref()
         .map(|s| {
-            NaiveDate::parse_from_str(s, "%Y-%m-%d").with_context(|| {
+            Date::strptime("%Y-%m-%d", s).with_context(|| {
                 format!(
                     "invalid `expires` date {s:?} for ignored crate {:?} in \
                      [package.metadata.depcheck] — expected YYYY-MM-DD",
@@ -135,8 +146,18 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    fn date(s: &str) -> NaiveDate {
-        NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap()
+    fn date(s: &str) -> Date {
+        Date::strptime("%Y-%m-%d", s).unwrap()
+    }
+
+    #[test]
+    fn threshold_range_includes_both_endpoints() {
+        for value in [0.0, 12.5, 100.0] {
+            assert_eq!(validate_threshold(value).unwrap(), value);
+        }
+        for value in [f64::NEG_INFINITY, -0.1, 100.1, f64::INFINITY, f64::NAN] {
+            assert!(validate_threshold(value).is_err());
+        }
     }
 
     #[test]

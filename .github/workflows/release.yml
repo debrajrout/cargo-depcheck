@@ -6,14 +6,43 @@ on:
       - "v[0-9]+.[0-9]+.[0-9]+"
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ github.ref_name }}
 
 jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - run: git merge-base --is-ancestor HEAD origin/main
+      - run: python3 tools/check_release.py "$TAG"
+      - run: cargo test --locked --all-features
+      - run: cargo publish --dry-run --locked
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2
+        with:
+          command: check
+
   create-release:
+    needs: preflight
+    permissions:
+      contents: write
     name: create release
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       # Created as a DRAFT and published only once every archive has been
       # attached (see `finalize-release`). A published release with no assets
       # is immediately visible to `/releases/latest`, which is what the
@@ -22,7 +51,7 @@ jobs:
       # new tag and then 404'd on the download. Drafts are excluded from that
       # endpoint, which also means a partially-failed matrix never becomes
       # the "latest" release.
-      - run: gh release create "${{ github.ref_name }}" --draft --title "${{ github.ref_name }}" --generate-notes
+      - run: gh release create "$TAG" --verify-tag --draft --title "$TAG" --generate-notes
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -37,22 +66,26 @@ jobs:
     needs: create-release
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo build --release
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - run: cargo build --release --locked
       - run: |
           mkdir -p dist/completions
           for shell in bash elvish fish powershell zsh; do
             ./target/release/cargo-depcheck depcheck completions "$shell" > "dist/completions/cargo-depcheck.$shell"
           done
           ./target/release/cargo-depcheck depcheck mangen > dist/cargo-depcheck.1
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: docs
           path: dist/
 
   build:
+    permissions:
+      contents: write
     name: build (${{ matrix.target }})
     needs: [create-release, generate-docs]
     runs-on: ${{ matrix.os }}
@@ -78,23 +111,26 @@ jobs:
           - target: x86_64-apple-darwin
             os: macos-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           targets: ${{ matrix.target }}
-      - uses: Swatinem/rust-cache@v2
-      - uses: actions/download-artifact@v8
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: docs
           path: dist/
       # musl and cross-arch-linux targets are cross-compiled automatically
       # via `cross` (this action installs it if missing); Windows and macOS
       # targets build natively on their own runner.
-      - uses: taiki-e/upload-rust-binary-action@v1
+      - uses: taiki-e/upload-rust-binary-action@f0d45ae91ee7b8ee928de7a9d04d893a08bcbec6 # v1
         with:
           bin: cargo-depcheck
           target: ${{ matrix.target }}
           archive: cargo-depcheck-$tag-$target
+          locked: true
           checksum: sha256
           include: dist/cargo-depcheck.1,dist/completions/cargo-depcheck.bash,dist/completions/cargo-depcheck.elvish,dist/completions/cargo-depcheck.fish,dist/completions/cargo-depcheck.powershell,dist/completions/cargo-depcheck.zsh
           token: ${{ secrets.GITHUB_TOKEN }}
@@ -103,12 +139,21 @@ jobs:
   # Until this runs, `/releases/latest` still points at the previous release
   # and existing users keep getting a version whose assets actually exist.
   finalize-release:
+    permissions:
+      contents: write
     name: publish the draft release
     needs: build
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - run: gh release edit "${{ github.ref_name }}" --draft=false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Verify every uploaded archive before publishing
+        run: |
+          set -euo pipefail
+          gh release download "$TAG" --dir "$RUNNER_TEMP/assets"
+          python3 tools/check_release.py "$TAG" --assets "$RUNNER_TEMP/assets"
+          gh release edit "$TAG" --draft=false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -117,8 +162,10 @@ jobs:
     needs: finalize-release
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-      - run: cargo publish
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - run: cargo publish --locked
         env:
           CARGO_REGISTRY_TOKEN: ${{ secrets.CRATES_IO_TOKEN }}

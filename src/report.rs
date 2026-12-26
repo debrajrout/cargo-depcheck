@@ -2,8 +2,8 @@ use std::collections::HashMap;
 use std::fmt::Write as _;
 
 use anyhow::Result;
-use chrono::{DateTime, Utc};
 use colored::Colorize;
+use jiff::Timestamp;
 use rustsec::advisory::Advisory;
 use semver::Version;
 use serde::Serialize;
@@ -31,11 +31,8 @@ const HEADER_FIXED_WIDTH: usize = 1 + 5 + 1 + 3 + 1 + 12;
 /// continuation reads as part of the line above rather than as a new reason.
 const CONTINUATION_INDENT: usize = 5;
 
-/// Bumped to 4 for the optional per-finding `baseline` field. Everything
-/// schema 3 guaranteed is unchanged: a report produced without `--baseline`
-/// is byte-identical to what schema 3 emitted, and the new key appears only
-/// when a comparison actually happened.
-pub const JSON_SCHEMA_VERSION: u32 = 4;
+/// Schema 5 records a source identity for each resolved package.
+pub const JSON_SCHEMA_VERSION: u32 = 5;
 
 #[derive(Clone)]
 pub struct Finding {
@@ -73,6 +70,7 @@ pub struct JsonReport {
     /// checked against, if advisories were checked at all (`None` with
     /// `--no-advisories`, or if the cached-only open couldn't resolve one).
     pub advisory_db_commit: Option<String>,
+    pub advisory_db_age_seconds: Option<u64>,
     pub summary: JsonSummary,
     pub findings: Vec<JsonFinding>,
     /// Crates resolved at more than one version in the same graph — build
@@ -136,6 +134,7 @@ pub struct JsonComponents {
 
 #[derive(Serialize)]
 pub struct JsonFinding {
+    pub source: String,
     pub name: String,
     pub version: String,
     pub score: f64,
@@ -200,17 +199,17 @@ pub fn degraded_warning(
 /// threshold — a duplicate is worth knowing about regardless of whether
 /// either copy individually scores high enough to appear as a finding.
 pub fn duplicate_groups(all_findings: &[Finding]) -> Vec<JsonDuplicate> {
-    let mut by_name: HashMap<&str, Vec<Version>> = HashMap::new();
+    let mut by_name: HashMap<(&str, &str), Vec<Version>> = HashMap::new();
     for f in all_findings {
         by_name
-            .entry(f.node.name.as_str())
+            .entry((f.node.name.as_str(), f.node.source.as_str()))
             .or_default()
             .push(f.node.version.clone());
     }
 
     let mut groups: Vec<JsonDuplicate> = by_name
         .into_iter()
-        .filter_map(|(name, mut versions)| {
+        .filter_map(|((name, _source), mut versions)| {
             versions.sort();
             versions.dedup();
             (versions.len() > 1).then(|| JsonDuplicate {
@@ -284,11 +283,15 @@ pub fn summarize(
             RiskLevel::Critical => summary.critical += 1,
             RiskLevel::Warn => summary.warnings += 1,
             RiskLevel::Low
-                if finding.node.is_registry && !meta_map.contains_key(&finding.node.name) =>
+                if finding.node.is_registry()
+                    && meta_map
+                        .get(&finding.node.name)
+                        .and_then(|meta| meta.updated_at)
+                        .is_none() =>
             {
                 summary.unknown += 1;
             }
-            RiskLevel::Low if !finding.node.is_registry && finding.advisories.is_empty() => {
+            RiskLevel::Low if !finding.node.is_registry() && finding.advisories.is_empty() => {
                 summary.not_applicable += 1;
             }
             RiskLevel::Low if score::rounded(finding.risk.total) > 0.0 => summary.notices += 1,
@@ -309,12 +312,13 @@ pub struct JsonExtras<'a> {
     pub ignored: Vec<(String, Option<String>)>,
     pub project: JsonProject,
     pub advisory_db_commit: Option<String>,
+    pub advisory_db_age_seconds: Option<u64>,
 }
 
 pub fn to_json(
     findings: &[Finding],
     meta_map: &HashMap<String, Metadata>,
-    now: DateTime<Utc>,
+    now: Timestamp,
     summary: &ReportSummary,
     threshold: f64,
     extras: JsonExtras,
@@ -322,9 +326,10 @@ pub fn to_json(
     JsonReport {
         schema_version: JSON_SCHEMA_VERSION,
         tool_version: env!("CARGO_PKG_VERSION"),
-        generated_at: now.to_rfc3339(),
+        generated_at: now.to_string(),
         project: extras.project,
         advisory_db_commit: extras.advisory_db_commit,
+        advisory_db_age_seconds: extras.advisory_db_age_seconds,
         summary: JsonSummary {
             total: summary.total,
             critical: summary.critical,
@@ -359,7 +364,7 @@ pub fn render_json(report: &JsonReport) -> Result<String> {
 pub fn render(
     findings: &[Finding],
     meta_map: &HashMap<String, Metadata>,
-    now: DateTime<Utc>,
+    now: Timestamp,
     summary: &ReportSummary,
     quiet: bool,
     threshold: f64,
@@ -378,7 +383,7 @@ pub fn render(
 fn render_to_string(
     findings: &[Finding],
     meta_map: &HashMap<String, Metadata>,
-    now: DateTime<Utc>,
+    now: Timestamp,
     summary: &ReportSummary,
     quiet: bool,
     threshold: f64,
@@ -667,9 +672,10 @@ fn write_summary(out: &mut String, summary: &ReportSummary) {
 fn json_finding(
     finding: &Finding,
     meta_map: &HashMap<String, Metadata>,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> JsonFinding {
     JsonFinding {
+        source: finding.node.source.clone(),
         name: finding.node.name.clone(),
         version: finding.node.version.to_string(),
         score: score::rounded(finding.risk.total),
@@ -714,7 +720,7 @@ fn write_section(
     level: RiskLevel,
     items: &[&Finding],
     meta_map: &HashMap<String, Metadata>,
-    now: DateTime<Utc>,
+    now: Timestamp,
     inner_width: usize,
 ) {
     writeln!(out, "┌{}┐", "─".repeat(inner_width)).unwrap();
@@ -743,7 +749,7 @@ fn write_finding(
     finding: &Finding,
     level: RiskLevel,
     meta_map: &HashMap<String, Metadata>,
-    now: DateTime<Utc>,
+    now: Timestamp,
     inner_width: usize,
 ) {
     let (header, visible_width) = build_header(finding, level, inner_width);
@@ -836,7 +842,7 @@ pub(crate) fn reason_lines(
     risk: &RiskScore,
     advisories: &[Advisory],
     meta_map: &HashMap<String, Metadata>,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Vec<String> {
     let mut lines = Vec::new();
 
@@ -860,7 +866,7 @@ pub(crate) fn reason_lines(
         lines.push(advisory_line(advisory));
     }
 
-    if let Some(meta) = meta_map.get(&node.name) {
+    if let Some(meta) = node.registry_metadata(meta_map) {
         if meta.is_yanked(&node.version) {
             lines.push(format!(
                 "yanked: {} {} was pulled from crates.io",
@@ -872,11 +878,14 @@ pub(crate) fn reason_lines(
             lines.push(line);
         }
 
-        let days = (now - meta.updated_at).num_days();
-        if risk.maintenance > 0.0 {
-            lines.push(maintenance_line(days));
+        match meta.updated_at {
+            None => lines.push("publication date unknown; maintenance age unchecked".into()),
+            Some(published) if risk.maintenance > 0.0 => lines.push(maintenance_line(
+                now.duration_since(published).as_secs() / 86400,
+            )),
+            _ => {}
         }
-    } else if node.is_registry {
+    } else if node.is_registry() {
         lines.push("registry metadata unavailable; version and publish health unchecked".into());
     } else if advisories.is_empty() {
         lines.push("non-registry source; version and publish health not applicable".into());
@@ -974,12 +983,12 @@ mod tests {
         let mut healthy = test_finding("healthy", false, RiskLevel::Low, 0.0);
         let unknown = test_finding("unknown", false, RiskLevel::Low, 0.0);
         let mut not_applicable = test_finding("path-dep", false, RiskLevel::Low, 0.0);
-        not_applicable.node.is_registry = false;
+        not_applicable.node.source = "path:test".into();
 
         // Keep these mutable assignments explicit: registry metadata is what
         // distinguishes checked low-risk crates from `unknown`.
-        notice.node.is_registry = true;
-        healthy.node.is_registry = true;
+        notice.node.source = "crates.io".into();
+        healthy.node.source = "crates.io".into();
 
         let findings = vec![
             test_finding("critical", false, RiskLevel::Critical, 80.0),
@@ -989,7 +998,7 @@ mod tests {
             unknown,
             not_applicable,
         ];
-        let now = Utc::now();
+        let now = Timestamp::now();
         let mut meta_map = HashMap::new();
         for name in ["notice", "healthy"] {
             meta_map.insert(
@@ -998,7 +1007,7 @@ mod tests {
                     newest_version: Version::new(1, 0, 0),
                     max_stable_version: Some(Version::new(1, 0, 0)),
                     stable_versions: vec![Version::new(1, 0, 0)],
-                    updated_at: now,
+                    updated_at: Some(now),
                     yanked_versions: Vec::new(),
                 },
             );
@@ -1046,9 +1055,9 @@ mod tests {
         );
 
         let mut almost_zero = test_finding("almost-zero", false, RiskLevel::Low, raw_total);
-        almost_zero.node.is_registry = true;
+        almost_zero.node.source = "crates.io".into();
 
-        let now = Utc::now();
+        let now = Timestamp::now();
         let mut meta_map = HashMap::new();
         meta_map.insert(
             "almost-zero".to_string(),
@@ -1056,7 +1065,7 @@ mod tests {
                 newest_version: Version::new(1, 0, 0),
                 max_stable_version: Some(Version::new(1, 0, 0)),
                 stable_versions: vec![Version::new(1, 0, 0)],
-                updated_at: now,
+                updated_at: Some(now),
                 yanked_versions: Vec::new(),
             },
         );
@@ -1067,6 +1076,32 @@ mod tests {
             "a score that displays as 0.0 must count as healthy"
         );
         assert_eq!(summary.notices, 0);
+    }
+
+    #[test]
+    fn non_registry_package_cannot_inherit_registry_data() {
+        let (_, map, now, _) = sample_report();
+        let mut local = test_finding("tokio", true, RiskLevel::Low, 0.0);
+        local.node.source = "path:local".into();
+        let mut upstream = local.clone();
+        upstream.node.source = "crates.io".into();
+        upstream.node.version = Version::new(2, 0, 0);
+        assert!(upstream.node.registry_metadata(&map).is_some());
+        assert!(local.node.registry_metadata(&map).is_none());
+        assert!(json_finding(&local, &map, now)
+            .reasons
+            .iter()
+            .any(|line| line.contains("not applicable")));
+        assert!(duplicate_groups(&[local, upstream]).is_empty());
+    }
+
+    #[test]
+    fn unknown_publication_date_cannot_count_as_healthy() {
+        let (_, mut map, _, _) = sample_report();
+        map.get_mut("tokio").unwrap().updated_at = None;
+        let item = test_finding("tokio", true, RiskLevel::Low, 0.0);
+        let summary = summarize(&[item], &map, 0, false);
+        assert_eq!((summary.healthy, summary.unknown), (0, 1));
     }
 
     #[test]
@@ -1173,7 +1208,7 @@ mod tests {
                 depth: 1,
                 dependent_count: 0,
                 transitive_dependent_count: 0,
-                is_registry: true,
+                source: "crates.io".into(),
                 kind: crate::graph::NodeKind::Normal,
             },
             risk: RiskScore {
@@ -1316,7 +1351,7 @@ mod tests {
                 depth: 1,
                 dependent_count: 3,
                 transitive_dependent_count: 26,
-                is_registry: true,
+                source: "crates.io".into(),
                 kind: crate::graph::NodeKind::Normal,
             },
             risk: RiskScore {
@@ -1356,10 +1391,10 @@ mod tests {
     fn sample_report() -> (
         Vec<Finding>,
         HashMap<String, Metadata>,
-        DateTime<Utc>,
+        Timestamp,
         ReportSummary,
     ) {
-        let now: DateTime<Utc> = "2026-01-01T00:00:00Z".parse().unwrap();
+        let now: Timestamp = "2026-01-01T00:00:00Z".parse().unwrap();
 
         let mut meta_map = HashMap::new();
         meta_map.insert(
@@ -1368,7 +1403,7 @@ mod tests {
                 newest_version: Version::new(3, 0, 0),
                 max_stable_version: Some(Version::new(3, 0, 0)),
                 stable_versions: vec![Version::new(3, 0, 0)],
-                updated_at: now - chrono::Duration::days(730),
+                updated_at: Some(now - jiff::SignedDuration::from_secs(730 * 86400)),
                 yanked_versions: Vec::new(),
             },
         );
@@ -1378,7 +1413,7 @@ mod tests {
                 newest_version: Version::new(1, 40, 0),
                 max_stable_version: Some(Version::new(1, 40, 0)),
                 stable_versions: vec![Version::new(1, 40, 0)],
-                updated_at: now - chrono::Duration::days(10),
+                updated_at: Some(now - jiff::SignedDuration::from_secs(10 * 86400)),
                 yanked_versions: Vec::new(),
             },
         );
@@ -1388,7 +1423,7 @@ mod tests {
                 newest_version: Version::new(0, 2, 189),
                 max_stable_version: Some(Version::new(0, 2, 189)),
                 stable_versions: vec![Version::new(0, 2, 189)],
-                updated_at: now - chrono::Duration::days(20),
+                updated_at: Some(now - jiff::SignedDuration::from_secs(20 * 86400)),
                 yanked_versions: Vec::new(),
             },
         );
@@ -1402,7 +1437,7 @@ mod tests {
                     depth: 1,
                     dependent_count: 23,
                     transitive_dependent_count: 31,
-                    is_registry: true,
+                    source: "crates.io".into(),
                     kind: crate::graph::NodeKind::Normal,
                 },
                 risk: RiskScore {
@@ -1424,7 +1459,7 @@ mod tests {
                     depth: 2,
                     dependent_count: 3,
                     transitive_dependent_count: 5,
-                    is_registry: true,
+                    source: "crates.io".into(),
                     kind: crate::graph::NodeKind::Normal,
                 },
                 risk: RiskScore {
@@ -1446,7 +1481,7 @@ mod tests {
                     depth: 1,
                     dependent_count: 1,
                     transitive_dependent_count: 1,
-                    is_registry: true,
+                    source: "crates.io".into(),
                     kind: crate::graph::NodeKind::Normal,
                 },
                 risk: RiskScore {
@@ -1565,9 +1600,10 @@ mod tests {
                     manifest_path: "/workspace/sample-project/Cargo.toml".to_string(),
                 },
                 advisory_db_commit: Some("abc123def456".to_string()),
+                advisory_db_age_seconds: Some(3600),
             },
         );
-        // `generated_at` is real wall-clock time in production (`Utc::now()`
+        // `generated_at` is real wall-clock time in production (`Timestamp::now()`
         // in main.rs); sample_report()'s fixed `now` only happens to make
         // this particular assertion stable too. Normalize explicitly so the
         // snapshot can't silently start depending on that coincidence.

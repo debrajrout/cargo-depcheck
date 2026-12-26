@@ -1,0 +1,30 @@
+@import '@fontsource-variable/instrument-sans';
+@import '@fontsource-variable/jetbrains-mono';
+
+:root {
+  --sl-font: 'Instrument Sans Variable', sans-serif;
+  --sl-font-mono: 'JetBrains Mono Variable', monospace;
+  --sl-color-accent-low: #48291e;
+  --sl-color-accent: #ef6735;
+  --sl-color-accent-high: #ffa47f;
+  --sl-color-bg: #131518;
+  --sl-color-bg-nav: #191b20;
+}
+:root[data-theme='light'] {
+  --sl-color-accent-low: #ffede4;
+  --sl-color-accent: #b13d13;
+  --sl-color-accent-high: #8d320f;
+  --sl-color-bg: #fff;
+  --sl-color-bg-nav: #fffaf7;
+}
+.site-title { color: var(--sl-color-white); letter-spacing: -.045em; font-weight: 750; }
+h1, h2, h3 { letter-spacing: -.035em; }
+.hero { padding-block: clamp(2rem,6vw,5rem); gap: 2.5rem; }
+.hero h1 { font-size: clamp(2.6rem,5vw,4.5rem); letter-spacing: -.055em; line-height: 1.02; }
+.hero .tagline { font-size: 1.14rem; line-height: 1.55; }
+.hero img { width: 100%; filter: drop-shadow(0 14px 20px #0002); }
+.hero .sl-link-button { border-radius: .6rem; font-weight: 650; }
+.sl-markdown-content img { border-radius: .6rem; }
+.sl-markdown-content table { font-size: .94rem; }
+@media(min-width: 50rem) { .hero { grid-template-columns: 1fr 1fr; } }
+@media(max-width: 49.99rem) { .hero img { max-width: 27rem; order: 2; } }

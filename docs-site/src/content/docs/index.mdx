@@ -1,0 +1,30 @@
+---
+title: cargo-depcheck documentation
+description: Rank Rust dependencies by advisories, version lag, maintenance and graph impact. Start with Cargo, inspect a finding and adopt a CI policy.
+template: splash
+hero:
+  title: Which crate should you fix first?
+  tagline: Rank Rust dependencies by advisories, version lag, maintenance and how much of your project depends on them.
+  image:
+    file: ../../../public/report.svg
+    alt: Example report showing three ranked Rust dependencies with scores and reasons
+  actions:
+    - text: Run your first check
+      link: /cargo-depcheck/quickstart/
+      icon: right-arrow
+    - text: CLI reference
+      link: /cargo-depcheck/commands/
+      variant: secondary
+---
+import { LinkCard, CardGrid } from '@astrojs/starlight/components';
+
+## Explore the guide
+
+<CardGrid>
+  <LinkCard title="Read a report" description="See why a widely used dependency can rank above a leaf crate." href="/cargo-depcheck/report/" />
+  <LinkCard title="Trace a dependency" description="Find which direct dependency brought a crate into your build." href="/cargo-depcheck/explain/" />
+  <LinkCard title="Review an upgrade" description="Preview compatible Cargo.lock changes and verify the result." href="/cargo-depcheck/upgrades/" />
+  <LinkCard title="Adopt a CI policy" description="Keep existing findings visible and fail only on new ones." href="/cargo-depcheck/baselines/" />
+</CardGrid>
+
+[v0.4.0 release](https://github.com/debrajrout/cargo-depcheck/releases/tag/v0.4.0) · [crates.io](https://crates.io/crates/cargo-depcheck) · [Report an issue](https://github.com/debrajrout/cargo-depcheck/issues)

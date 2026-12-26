@@ -30,11 +30,13 @@ use crate::{advisories, analyze};
 const EXPLAIN_SCHEMA_VERSION: u32 = 1;
 
 pub async fn run(args: &Args, crate_name: &str, max_paths: usize) -> Result<()> {
-    let format = args.format.unwrap_or(if args.json {
-        OutputFormat::Json
-    } else {
-        OutputFormat::Human
-    });
+    let format = match args.output_format() {
+        Ok(format) => format,
+        Err(err) => {
+            eprintln!("error: {err}");
+            std::process::exit(2);
+        }
+    };
     if matches!(format, OutputFormat::Sarif) {
         eprintln!(
             "error: --format sarif describes findings across a project, not one crate's score; \

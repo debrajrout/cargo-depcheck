@@ -155,6 +155,64 @@ fn invalid_flag_value_exits_two() {
 }
 
 #[test]
+fn json_flag_conflicts_with_different_format() {
+    for format in ["human", "markdown", "sarif"] {
+        depcheck()
+            .args([
+                "depcheck",
+                "--json",
+                "--format",
+                format,
+                "--no-advisories",
+                "--manifest-path",
+                NO_DEPS_MANIFEST,
+            ])
+            .assert()
+            .code(2)
+            .stderr(predicate::str::contains("--json"))
+            .stderr(predicate::str::contains(format!("--format {format}")));
+    }
+}
+
+#[test]
+fn json_flag_accepts_matching_format_json() {
+    let assert = depcheck()
+        .args([
+            "depcheck",
+            "--json",
+            "--format",
+            "json",
+            "--no-advisories",
+            "--manifest-path",
+            NO_DEPS_MANIFEST,
+        ])
+        .assert()
+        .success();
+    let _: serde_json::Value =
+        serde_json::from_slice(&assert.get_output().stdout).expect("valid JSON report");
+}
+
+#[test]
+fn explain_rejects_conflicting_json_and_format() {
+    depcheck()
+        .args([
+            "depcheck",
+            "explain",
+            "serde",
+            "--json",
+            "--format",
+            "markdown",
+            "--no-advisories",
+            "--manifest-path",
+            NO_DEPS_MANIFEST,
+        ])
+        .assert()
+        .code(2)
+        .stderr(predicate::str::contains("--json"))
+        .stderr(predicate::str::contains("--format markdown"));
+}
+
+#[test]
 fn top_rejects_zero_rather_than_silently_reporting_nothing() {
     depcheck()
         .args([

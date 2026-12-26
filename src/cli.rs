@@ -216,10 +216,38 @@ pub enum OutputFormat {
 }
 
 impl OutputFormat {
+    /// Lowercase CLI name for this format.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Human => "human",
+            Self::Json => "json",
+            Self::Sarif => "sarif",
+            Self::Markdown => "markdown",
+        }
+    }
+
     /// Whether the report body goes to stdout as data rather than as a
     /// terminal rendering — progress lines are redirected to stderr for
     /// every one of these, so stdout stays parseable (or pasteable).
     pub fn is_machine_readable(self) -> bool {
         !matches!(self, Self::Human)
+    }
+}
+
+impl Args {
+    /// Resolve the requested output format from `--format` and the deprecated
+    /// `--json` alias. Rejects combinations where the two disagree instead of
+    /// silently dropping `--json`.
+    pub fn output_format(&self) -> Result<OutputFormat, String> {
+        match (self.json, self.format) {
+            (true, None) | (true, Some(OutputFormat::Json)) => Ok(OutputFormat::Json),
+            (true, Some(format)) => Err(format!(
+                "--json conflicts with --format {}: pass --format {} or --json alone",
+                format.as_str(),
+                format.as_str()
+            )),
+            (false, Some(format)) => Ok(format),
+            (false, None) => Ok(OutputFormat::Human),
+        }
     }
 }

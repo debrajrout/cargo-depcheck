@@ -49,11 +49,13 @@ async fn main() -> Result<()> {
     }
 
     resolve_color(args.color);
-    let format = args.format.unwrap_or(if args.json {
-        cli::OutputFormat::Json
-    } else {
-        cli::OutputFormat::Human
-    });
+    let format = match args.output_format() {
+        Ok(format) => format,
+        Err(err) => {
+            eprintln!("error: {err}");
+            std::process::exit(2);
+        }
+    };
     let machine_readable = format.is_machine_readable();
     validate_baseline_flags(&args);
     let now = Utc::now();

@@ -877,7 +877,7 @@ mod tests {
             };
             let mut pkg = mid_pkg.clone();
             pkg.id = id.clone();
-            pkg.name = name.to_string();
+            pkg.name = name.parse().expect("synthetic parent name is valid");
             metadata.packages.push(pkg);
 
             // The cloned node already depends on chain-leaf, exactly like

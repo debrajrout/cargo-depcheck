@@ -21,10 +21,7 @@ exclude = [
     # Pages, not needed to build the crate. The README references the demo
     # images by absolute URL so they still render on crates.io.
     "docs/assets/",
-    "docs/*.html",
-    "docs/*.css",
     "docs/robots.txt",
-    "docs/sitemap.xml",
     "tools/",
 ]
 

@@ -72,6 +72,21 @@ hides those notices so the actionable items remain short.
 
 ## Common workflows
 
+### Read a JSON report in PowerShell
+
+On Windows, pipe the JSON report into `ConvertFrom-Json` instead of installing `jq`. Save `$LASTEXITCODE` straight after the native command, before anything else can overwrite it:
+
+```powershell
+$json = cargo depcheck --json | Out-String
+$exitCode = $LASTEXITCODE
+$report = $json | ConvertFrom-Json
+$report.summary.total
+$report.findings | ForEach-Object { $_.name }
+"Exit code: $exitCode"
+```
+
+When there are no findings, the `ForEach-Object` line prints nothing and `summary.total` is `0`.
+
 ```sh
 cargo depcheck                          # the default report
 cargo depcheck --top 5                  # only the five worst

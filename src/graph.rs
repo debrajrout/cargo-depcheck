@@ -408,7 +408,9 @@ pub fn from_metadata(
         let mut queue: VecDeque<&PackageId> =
             parents.get(id).into_iter().flatten().copied().collect();
         while let Some(p) = queue.pop_front() {
-            if seen.insert(p) {
+            // A dev-dependency can close a cycle. A crate is not its own
+            // dependent, and its parents are already in the queue.
+            if p != id && seen.insert(p) {
                 queue.extend(parents.get(p).into_iter().flatten().copied());
             }
         }
@@ -527,6 +529,24 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_crate_in_a_dev_cycle_is_not_its_own_dependent() {
+        // root has a dev-dependency on helper, and helper depends on root.
+        let metadata = load_fixture("dev-cycle");
+        let with_dev = KindOptions {
+            include_dev: true,
+            ..KindOptions::default()
+        };
+        let nodes = from_metadata(&metadata, with_dev).unwrap();
+
+        let helper = find(&nodes, "cycle-helper");
+        assert_eq!(helper.dependent_count, 1);
+        assert_eq!(helper.transitive_dependent_count, 1);
+
+        let nodes = from_metadata(&metadata, KindOptions::default()).unwrap();
+        assert!(nodes.iter().all(|n| n.name != "cycle-helper"));
     }
 
     #[test]

@@ -114,7 +114,35 @@ pub fn dependency_paths(
     let package_map: HashMap<&PackageId, &cargo_metadata::Package> =
         metadata.packages.iter().map(|p| (&p.id, p)).collect();
 
-    let targets: Vec<&PackageId> = resolve
+    // `parents` was built by walking a `HashMap`, whose iteration order is
+    // randomised per process, so equal-length paths would otherwise come
+    // out in a different order on every run — and with `max_paths` cutting
+    // the list, a different set of paths could survive each time. Give ties
+    // a fixed order before the search starts: sorting only the finished
+    // list would be too late, since the limit has already dropped paths by
+    // then. Breadth-first expansion still guarantees shortest paths first.
+    let package_order = |a: &PackageId, b: &PackageId| {
+        let a_pkg = package_map.get(a);
+        let b_pkg = package_map.get(b);
+        a_pkg
+            .map(|pkg| pkg.name.as_str())
+            .cmp(&b_pkg.map(|pkg| pkg.name.as_str()))
+            .then_with(|| {
+                a_pkg
+                    .map(|pkg| &pkg.version)
+                    .cmp(&b_pkg.map(|pkg| &pkg.version))
+            })
+            .then_with(|| a.repr.cmp(&b.repr))
+    };
+    for parent_list in parents.values_mut() {
+        parent_list.sort_by(|(a, a_kind), (b, b_kind)| {
+            package_order(a, b).then_with(|| a_kind.cmp(b_kind))
+        });
+    }
+
+    // A crate can be present in several versions, so the starting targets
+    // need the same fixed order as the parent lists.
+    let mut targets: Vec<&PackageId> = resolve
         .nodes
         .iter()
         .map(|n| &n.id)
@@ -124,6 +152,7 @@ pub fn dependency_paths(
                 .is_some_and(|pkg| pkg.name.as_str() == target)
         })
         .collect();
+    targets.sort_by(|a, b| package_order(a, b));
 
     // Breadth-first over reverse edges, so completed paths come out shortest
     // first. Each queue entry is a whole path (leaf-first) rather than a bare
@@ -804,5 +833,84 @@ mod tests {
         assert!(leaf_nodes
             .iter()
             .any(|n| n.version != semver::Version::new(9, 9, 9)));
+    }
+
+    #[test]
+    fn dependency_paths_order_is_deterministic_when_limit_cuts_equal_length_paths() {
+        // Four equal-length paths reach chain-leaf:
+        //   chain-root -> {a-parent, b-parent, c-parent, chain-mid} -> chain-leaf
+        // Asking for only two of them must always return the same two, in
+        // the same order, however the parent lists happened to be built.
+        // The extra parents are synthetic clones of chain-mid (the same
+        // trick as the duplicate-version test above), inserted in
+        // non-sorted order so insertion order cannot produce the result.
+        let mut metadata = load_fixture("chain");
+
+        let mid_pkg = metadata
+            .packages
+            .iter()
+            .find(|p| p.name.as_str() == "chain-mid")
+            .unwrap()
+            .clone();
+        let resolve = metadata.resolve.as_ref().unwrap();
+        let mid_node = resolve
+            .nodes
+            .iter()
+            .find(|n| n.id == mid_pkg.id)
+            .unwrap()
+            .clone();
+        let root_id = metadata.workspace_members[0].clone();
+        let root_dep = resolve
+            .nodes
+            .iter()
+            .find(|n| n.id == root_id)
+            .unwrap()
+            .deps
+            .iter()
+            .find(|d| d.pkg == mid_pkg.id)
+            .cloned()
+            .expect("chain-root must depend on chain-mid in the fixture");
+
+        for name in ["c-parent", "a-parent", "b-parent"] {
+            let id = cargo_metadata::PackageId {
+                repr: format!("{}+{name}", mid_pkg.id.repr),
+            };
+            let mut pkg = mid_pkg.clone();
+            pkg.id = id.clone();
+            pkg.name = name.to_string();
+            metadata.packages.push(pkg);
+
+            // The cloned node already depends on chain-leaf, exactly like
+            // chain-mid does; it only needs wiring under the root.
+            let mut node = mid_node.clone();
+            node.id = id.clone();
+            let resolve = metadata.resolve.as_mut().unwrap();
+            resolve.nodes.push(node);
+            let root_node = resolve.nodes.iter_mut().find(|n| n.id == root_id).unwrap();
+            let mut dep = root_dep.clone();
+            dep.pkg = id.clone();
+            dep.name = name.to_string();
+            root_node.deps.push(dep);
+            root_node.dependencies.push(id);
+        }
+
+        // `dependency_paths` builds fresh HashMaps on every call, and each
+        // new map gets its own random iteration order, so repeating the
+        // call is what would expose any remaining nondeterminism.
+        for _ in 0..25 {
+            let paths =
+                dependency_paths(&metadata, KindOptions::default(), "chain-leaf", 2).unwrap();
+            let names: Vec<Vec<&str>> = paths
+                .iter()
+                .map(|path| path.iter().map(|step| step.name.as_str()).collect())
+                .collect();
+            assert_eq!(
+                names,
+                vec![
+                    vec!["chain-root", "a-parent", "chain-leaf"],
+                    vec!["chain-root", "b-parent", "chain-leaf"],
+                ]
+            );
+        }
     }
 }

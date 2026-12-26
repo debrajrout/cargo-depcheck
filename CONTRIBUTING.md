@@ -3,6 +3,12 @@
 Thank you for considering a contribution. Every issue filed, doc fix, test
 added, and PR reviewed makes this tool more useful for the Rust community.
 
+## Start with a small change
+
+1. [Pick a task by skill](https://github.com/debrajrout/cargo-depcheck/wiki/Pick-a-task) or browse [unassigned first issues](https://github.com/debrajrout/cargo-depcheck/issues?q=is%3Aissue+is%3Aopen+no%3Aassignee+label%3A%22good%20first%20issue%22). The documentation and Python tasks include options that don't require Rust.
+2. Check recent comments and linked pull requests, then leave a note describing what you'd like to try. The [contributor board](https://github.com/users/debrajrout/projects/5) shows work across [milestones](https://github.com/debrajrout/cargo-depcheck/milestones).
+3. Follow the [first PR walkthrough](https://github.com/debrajrout/cargo-depcheck/wiki/Your-first-contribution). Use the [code tour](https://github.com/debrajrout/cargo-depcheck/wiki/Code-tour) to find the right module and [run a focused test](https://github.com/debrajrout/cargo-depcheck/wiki/Testing-your-change).
+
 **cargo-depcheck** is intentionally small and focused — you do not need to
 understand the entire codebase to help. Many valuable contributions take less
 than an hour.

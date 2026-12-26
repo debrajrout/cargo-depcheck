@@ -18,6 +18,8 @@ this old?”. `cargo depcheck` answers the follow-up question:
 
 > Which dependency deserves attention first?
 
+**Want to contribute?** [Try a three-crate example](https://github.com/debrajrout/cargo-depcheck/wiki/Try-cargo-depcheck) · [Find an unassigned first issue](https://github.com/debrajrout/cargo-depcheck/issues?q=is%3Aissue+is%3Aopen+no%3Aassignee+label%3A%22good%20first%20issue%22) · [Contributor wiki](https://github.com/debrajrout/cargo-depcheck/wiki)
+
 <img src="https://raw.githubusercontent.com/debrajrout/cargo-depcheck/main/docs/assets/demo-report.svg" alt="cargo depcheck ranking the three highest-scoring dependencies in its own dependency graph" width="820">
 
 **[Documentation](https://debrajrout.github.io/cargo-depcheck/)** ·
@@ -478,7 +480,9 @@ for your work.
 | Report a bug | [Bug report](https://github.com/debrajrout/cargo-depcheck/issues/new?template=bug_report.yml) |
 | Suggest a feature | [Feature request](https://github.com/debrajrout/cargo-depcheck/issues/new?template=feature_request.yml) |
 | Write code | [CONTRIBUTING.md](CONTRIBUTING.md) |
-| Find an easy task | [`good first issue`](https://github.com/debrajrout/cargo-depcheck/labels/good%20first%20issue) |
+| Choose a task by skill | [Rust, Python and documentation tasks](https://github.com/debrajrout/cargo-depcheck/wiki/Pick-a-task) |
+| Open my first pull request | [Worked example](https://github.com/debrajrout/cargo-depcheck/wiki/Your-first-contribution) |
+| See work in progress | [Contributor board](https://github.com/users/debrajrout/projects/5) · [Milestones](https://github.com/debrajrout/cargo-depcheck/milestones) |
 | Ask a question | [Discussions](https://github.com/debrajrout/cargo-depcheck/discussions) |
 
 **Scoring feedback is especially welcome** — if a ranking feels wrong for

@@ -197,6 +197,10 @@ CI runs the same checks on **Linux, macOS, and Windows**.
 src/
 ├── main.rs         Command dispatch and report rendering
 ├── analyze.rs      Shared graph → metadata → advisory → scoring pipeline
+├── baseline.rs     Saved baseline of known findings for later comparison
+├── config.rs       Project configuration from Cargo.toml metadata
+├── explain.rs      Per-crate explanation of a finding 
+├── markdown.rs     Markdown report output
 ├── cli.rs          Clap arguments + cargo plugin wrapper
 ├── graph.rs        cargo metadata, BFS, DependencyNode (unit tests here, against tests/fixtures/)
 ├── registry.rs     Sparse-index client and compatible-version selection

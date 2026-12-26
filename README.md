@@ -33,6 +33,26 @@ cargo depcheck
 The first run downloads registry metadata and the RustSec advisory database.
 Later runs reuse Cargo's caches.
 
+### Verify a prebuilt download
+
+Each release archive has a matching `.sha256` file. Download both into the same folder and check the archive against it before extracting:
+
+```bash
+# Linux
+sha256sum -c cargo-depcheck-<version>-x86_64-unknown-linux-gnu.tar.gz.sha256
+
+# macOS
+shasum -a 256 -c cargo-depcheck-<version>-aarch64-apple-darwin.tar.gz.sha256
+```
+
+```powershell
+# Windows (PowerShell): compare the printed hash with the contents of the .sha256 file
+Get-FileHash .\cargo-depcheck-<version>-x86_64-pc-windows-msvc.zip -Algorithm SHA256
+Get-Content .\cargo-depcheck-<version>-x86_64-pc-windows-msvc.zip.sha256
+```
+
+Only extract the archive if the check reports `OK` (or the two Windows hashes match). If it does not, delete the download and fetch it again from the release page — do not run the binary.
+
 ## Reading the report
 
 The report is a ranked list. Direct dependencies are **bold**, and every row

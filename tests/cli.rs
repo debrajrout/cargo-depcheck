@@ -462,6 +462,41 @@ fn path_dependencies_are_not_applicable_not_unknown() {
     assert_eq!(report["summary"]["healthy"], 0);
 }
 
+#[test]
+fn flag_overrides_env_which_overrides_cargo_toml_threshold() {
+    let root = copy_no_deps_fixture();
+    let manifest = root.join("Cargo.toml");
+    let mut contents = fs::read_to_string(&manifest).unwrap();
+    contents.push_str("\n[package.metadata.depcheck]\nthreshold = 90\n");
+    fs::write(&manifest, contents).unwrap();
+
+    let run_threshold = |env_val: Option<&str>, flag_val: Option<&str>| -> f64 {
+        let mut cmd = depcheck();
+        cmd.env_remove("CARGO_DEPCHECK_THRESHOLD")
+            .env_remove("CARGO_DEPCHECK_FAIL_ON");
+        if let Some(val) = env_val {
+            cmd.env("CARGO_DEPCHECK_THRESHOLD", val);
+        }
+        cmd.args(["depcheck", "--json", "--no-advisories", "--manifest-path"])
+            .arg(&manifest);
+        if let Some(val) = flag_val {
+            cmd.args(["--threshold", val]);
+        }
+        let assert = cmd.assert().success();
+        let report: serde_json::Value =
+            serde_json::from_slice(&assert.get_output().stdout).expect("valid JSON report");
+        report["summary"]["threshold"]
+            .as_f64()
+            .expect("summary.threshold must be numeric")
+    };
+
+    assert_eq!(run_threshold(None, None), 90.0);
+    assert_eq!(run_threshold(Some("50"), None), 50.0);
+    assert_eq!(run_threshold(Some("50"), Some("20")), 20.0);
+
+    fs::remove_dir_all(root).unwrap();
+}
+
 /// A fixture pinning one real crates.io dependency (`libc`), with a
 /// committed lockfile, so its resolved version never changes underfoot.
 /// Unlike every other test here, the tests below need the crate's source

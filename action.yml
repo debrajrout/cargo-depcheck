@@ -196,10 +196,12 @@ runs:
         curl -fsSL --retry 3 --connect-timeout 10 --max-time 120 "$url" -o "$archive"
         curl -fsSL --retry 3 --connect-timeout 10 --max-time 60 "${url%.$ext}.sha256" -o "$archive.sha256"
         expected=$(awk 'NR == 1 {print $1}' "$archive.sha256")
+        # Hash stdin: given a Windows path, sha256sum prefixes the digest with a
+        # backslash, which would reject a good download.
         if command -v sha256sum >/dev/null; then
-          actual=$(sha256sum "$archive" | awk '{print $1}')
+          actual=$(sha256sum <"$archive" | awk '{print $1}')
         else
-          actual=$(shasum -a 256 "$archive" | awk '{print $1}')
+          actual=$(shasum -a 256 <"$archive" | awk '{print $1}')
         fi
         if [[ ! "$expected" =~ ^[0-9a-f]{64}$ || "$actual" != "$expected" ]]; then
           echo "::error::Release archive SHA-256 verification failed"
@@ -253,8 +255,12 @@ runs:
         # whole job even under `fail-on: none`.
         #
         # Exit 3 is deliberately accepted: a degraded run still writes valid
-        # SARIF before exiting, and those findings are worth uploading.
-        if { [ "$code" -eq 0 ] || [ "$code" -eq 3 ]; } && [ -s "$sarif_path" ]; then
+        # SARIF before exiting, and those findings are worth uploading. So is
+        # exit 1 with a valid report: fail_on_security in Cargo.toml still
+        # applies under --fail-on none. Older releases also use exit 1 for
+        # operational errors, so check the content and not only the size.
+        if { [ "$code" -eq 0 ] || [ "$code" -eq 1 ] || [ "$code" -eq 3 ]; } \
+          && [ -s "$sarif_path" ] && jq -e '.version == "2.1.0"' "$sarif_path" >/dev/null 2>&1; then
           echo "sarif-path=$sarif_path" >>"$GITHUB_OUTPUT"
         else
           echo "::warning::cargo-depcheck could not produce a SARIF report (exit $code); skipping the Security tab upload"
@@ -302,8 +308,11 @@ runs:
         cat "$RUNNER_TEMP/cargo-depcheck-md-stderr.log" >&2
 
         # Exit 3 (incomplete data) still writes a usable report, and saying so
-        # in the comment is more useful than posting nothing.
-        if { [ "$code" -eq 0 ] || [ "$code" -eq 3 ]; } && [ -s "$markdown_path" ]; then
+        # in the comment is more useful than posting nothing. Exit 1 with a
+        # report means the project's fail_on_security policy failed; the last
+        # step fails the job, but the reviewer still needs to see why.
+        if { [ "$code" -eq 0 ] || [ "$code" -eq 1 ] || [ "$code" -eq 3 ]; } \
+          && head -1 "$markdown_path" | grep -qF '<!-- cargo-depcheck -->'; then
           echo "markdown-path=$markdown_path" >>"$GITHUB_OUTPUT"
         else
           echo "::warning::cargo-depcheck could not produce a Markdown report (exit $code)"

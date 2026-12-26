@@ -209,6 +209,48 @@ jobs:
           echo "Markdown report looks well-formed:"
           head -5 "$MARKDOWN_PATH"
 
+      # A failed security policy must fail the job and still leave a report for
+      # the reviewer. time 0.1.43 has a permanent RustSec advisory.
+      - name: create a project that fails its security policy
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/insecure/src"
+          echo 'fn main() {}' >"$RUNNER_TEMP/insecure/src/main.rs"
+          cat >"$RUNNER_TEMP/insecure/Cargo.toml" <<'TOML'
+          [package]
+          name = "insecure"
+          version = "0.0.0"
+          edition = "2021"
+
+          [dependencies]
+          time = "=0.1.43"
+
+          [package.metadata.depcheck]
+          fail_on_security = "low"
+          TOML
+          cargo generate-lockfile --manifest-path "$RUNNER_TEMP/insecure/Cargo.toml"
+      - uses: ./
+        id: insecure
+        continue-on-error: true
+        with:
+          version: local
+          manifest-path: ${{ runner.temp }}/insecure/Cargo.toml
+          fail-on: none
+      - name: the failed policy still produced a report
+        env:
+          OUTCOME: ${{ steps.insecure.outcome }}
+          MARKDOWN_PATH: ${{ steps.insecure.outputs.markdown-path }}
+        run: |
+          set -euo pipefail
+          if [ "$OUTCOME" != failure ]; then
+            echo "::error::expected the security policy to fail the action, got $OUTCOME"
+            exit 1
+          fi
+          if [ -z "${MARKDOWN_PATH:-}" ] || ! grep -qF 'time' "$MARKDOWN_PATH"; then
+            echo "::error::the failed policy left no Markdown report"
+            exit 1
+          fi
+
       # A baseline written and then immediately compared against must report
       # nothing new. This is the property the whole feature rests on, and it
       # is cheap to assert against a real graph rather than only a fixture.

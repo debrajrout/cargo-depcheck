@@ -35,13 +35,15 @@ checkout.
 
 ## JSON reports
 
-`--json` output carries `schema_version` (currently `4`) plus
+`--json` output carries `schema_version` (currently `5`) plus
 `tool_version`, `generated_at`, `project`, and `advisory_db_commit`, so a
 stored report still makes sense when you read it back later. Schema 3
 introduced exclusive `notices`, `not_applicable`, and `ignored` summary
 buckets and reserved `healthy` for checked dependencies whose score is zero;
 schema 4 adds an optional per-finding `baseline` field (`"new"` or `"known"`)
-that appears only when a run compared against `--baseline`.
+that appears only when a run compared against `--baseline`. Schema 5
+identifies where each package comes from and reports the age of the advisory
+database.
 
 ## Shell completions and manual
 

@@ -1000,7 +1000,7 @@ mod tests {
         // call is what would expose any remaining nondeterminism.
         for _ in 0..25 {
             let paths =
-                dependency_paths(&metadata, KindOptions::default(), "chain-leaf", 2).unwrap();
+                dependency_paths(&metadata, KindOptions::default(), &[], "chain-leaf", 2).unwrap();
             let names: Vec<Vec<&str>> = paths
                 .iter()
                 .map(|path| path.iter().map(|step| step.name.as_str()).collect())

@@ -790,6 +790,80 @@ fn path_dependencies_are_not_applicable_not_unknown() {
     assert_eq!(report["summary"]["healthy"], 0);
 }
 
+#[test]
+fn sarif_output_from_cli_is_valid_and_keeps_progress_on_stderr() {
+    let lockfile = fs::read_to_string("tests/fixtures/chain/Cargo.lock").unwrap();
+    let package_line = |crate_name: &str| -> u64 {
+        let target = format!("name = \"{crate_name}\"");
+        let mut block_start = None;
+        for (idx, line) in lockfile.lines().enumerate() {
+            if line.trim() == "[[package]]" {
+                block_start = Some((idx + 1) as u64);
+            } else if line.trim() == target {
+                if let Some(start) = block_start {
+                    return start;
+                }
+            }
+        }
+        panic!("could not find [[package]] block for {crate_name} in chain Cargo.lock");
+    };
+
+    let assert = depcheck()
+        .args([
+            "depcheck",
+            "--manifest-path",
+            PATH_CHAIN_MANIFEST,
+            "--offline",
+            "--no-advisories",
+            "--threshold",
+            "0",
+            "--format",
+            "sarif",
+        ])
+        .assert()
+        .success();
+
+    let stdout = String::from_utf8(assert.get_output().stdout.clone()).unwrap();
+    let stderr = String::from_utf8(assert.get_output().stderr.clone()).unwrap();
+    assert!(
+        stderr.contains("Analyzing"),
+        "expected progress message on stderr, got: {stderr:?}"
+    );
+    assert!(
+        !stdout.contains("Analyzing"),
+        "progress message leaked onto stdout: {stdout:?}"
+    );
+
+    let log: serde_json::Value = serde_json::from_str(&stdout).expect("valid SARIF JSON on stdout");
+    assert_eq!(log["version"], "2.1.0");
+
+    let results = log["runs"][0]["results"]
+        .as_array()
+        .expect("runs[0].results must be an array");
+    for expected in ["chain-mid", "chain-leaf"] {
+        let result = results
+            .iter()
+            .find(|r| r["ruleId"] == expected)
+            .unwrap_or_else(|| panic!("missing SARIF result for {expected}: {log}"));
+        let location = &result["locations"][0]["physicalLocation"];
+        let uri = location["artifactLocation"]["uri"]
+            .as_str()
+            .expect("artifactLocation.uri must be a string");
+        assert!(
+            uri.ends_with("Cargo.lock"),
+            "expected {expected} location URI to end with Cargo.lock, got {uri:?}"
+        );
+        let start_line = location["region"]["startLine"]
+            .as_u64()
+            .expect("region.startLine must be an integer");
+        assert_eq!(
+            start_line,
+            package_line(expected),
+            "unexpected startLine for {expected}"
+        );
+    }
+}
+
 /// A fixture pinning one real crates.io dependency (`libc`), with a
 /// committed lockfile, so its resolved version never changes underfoot.
 /// Unlike every other test here, the tests below need the crate's source

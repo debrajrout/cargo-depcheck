@@ -211,7 +211,12 @@ def main() -> int:
         print("render-demo: no input captured", file=sys.stderr)
         return 1
 
-    svg = render(parse(captured, args.strip), args.title)
+    lines = parse(captured, args.strip)
+    if not lines:
+        print("render-demo: no visible lines remain after parsing and filtering", file=sys.stderr)
+        return 1
+
+    svg = render(lines, args.title)
     with open(args.output, "w", encoding="utf-8") as handle:
         handle.write(svg)
     print(f"wrote {args.output} ({len(svg) / 1024:.1f} KiB)", file=sys.stderr)

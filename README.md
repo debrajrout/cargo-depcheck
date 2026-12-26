@@ -400,8 +400,8 @@ Needs Rust 1.91+.
 | **Ranked by graph impact** | ✓ | | | |
 | Per-crate score breakdown | ✓ | | | |
 | Baseline / fail only on new | ✓ | | | |
-| JSON output | ✓ | ✓ | | ✓ |
-| SARIF / Security tab | ✓ | | | |
+| JSON output | ✓ | ✓ | ✓ | ✓ |
+| SARIF output | ✓ | ✓ | | ✓ |
 | License / policy enforcement | | | | ✓ |
 
 They are complementary: use **audit** to block known vulnerabilities,

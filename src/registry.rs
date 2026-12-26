@@ -30,6 +30,11 @@ const PER_CRATE_TIMEOUT: Duration = Duration::from_secs(20);
 /// Deadline for the whole queue including requests waiting for a slot.
 const BATCH_TIMEOUT: Duration = Duration::from_secs(60);
 
+/// Extra attempts after a temporary error, with a pause before each. The
+/// pauses are short because they hold one of the 16 request slots, and the
+/// whole queue shares `BATCH_TIMEOUT`.
+const RETRY_PAUSES: [Duration; 2] = [Duration::from_millis(250), Duration::from_millis(500)];
+
 /// Reads `BATCH_TIMEOUT`, unless overridden for tests. A hardcoded 60s bound
 /// makes any test that deliberately breaks the network take a full minute;
 /// this override lets those tests exercise the exact same timeout path in a
@@ -218,12 +223,9 @@ where
     let mut results = FetchResults::new();
     let requests = stream::iter(names)
         .map(|name| {
-            let request = fetch(name.clone());
+            let fetch = &fetch;
             async move {
-                let result = tokio::time::timeout(PER_CRATE_TIMEOUT, request)
-                    .await
-                    .context("registry request timed out")
-                    .and_then(|v| v);
+                let result = fetch_with_retries(&name, fetch).await;
                 (name, result)
             }
         })
@@ -243,6 +245,44 @@ where
         );
     }
     results
+}
+
+/// Fetches one crate, and asks again when the registry reports an error that
+/// may be gone in a moment. All attempts and pauses share `PER_CRATE_TIMEOUT`.
+async fn fetch_with_retries<F, Fut>(name: &str, fetch: &F) -> Result<Option<Metadata>>
+where
+    F: Fn(String) -> Fut,
+    Fut: Future<Output = Result<Option<Metadata>>>,
+{
+    let deadline = tokio::time::Instant::now() + PER_CRATE_TIMEOUT;
+    let mut pauses = RETRY_PAUSES.iter();
+    let mut last_error = None;
+    loop {
+        let Ok(result) = tokio::time::timeout_at(deadline, fetch(name.to_owned())).await else {
+            // The registry's own answer says more than "timed out".
+            return Err(last_error
+                .unwrap_or_else(|| anyhow::anyhow!("no answer within {PER_CRATE_TIMEOUT:?}"))
+                .context("registry request timed out"));
+        };
+        match (result, pauses.next()) {
+            (Err(err), Some(pause)) if is_temporary(&err) => {
+                last_error = Some(err);
+                tokio::time::sleep(*pause).await;
+            }
+            (result, _) => return result,
+        }
+    }
+}
+
+/// Whether the registry answered 429 or a 5xx. Everything else, such as a
+/// 403, gives the same answer again. Connection failures and timeouts have
+/// already been retried inside tame-index.
+fn is_temporary(err: &anyhow::Error) -> bool {
+    matches!(
+        err.downcast_ref::<tame_index::Error>(),
+        Some(tame_index::Error::Http(tame_index::HttpError::StatusCode { code, .. }))
+            if code.is_server_error() || *code == reqwest::StatusCode::TOO_MANY_REQUESTS
+    )
 }
 
 #[tokio::test]
@@ -266,6 +306,102 @@ async fn partial_batch_preserves_completed_work_and_marks_only_slow_requests() {
         .unwrap_err()
         .to_string()
         .contains("did not complete"));
+}
+
+/// Counts the attempts per crate and answers as the registry would.
+#[cfg(test)]
+async fn attempts_for(
+    names: &[&str],
+    answer: impl Fn(&str, usize) -> Option<u16>,
+) -> (FetchResults, BTreeMap<String, usize>) {
+    let attempts = std::sync::Mutex::new(BTreeMap::<String, usize>::new());
+    let results = collect_batch(
+        names.iter().map(|name| name.to_string()).collect(),
+        BATCH_TIMEOUT,
+        |name| {
+            let attempt = {
+                let mut attempts = attempts.lock().unwrap();
+                let count = attempts.entry(name.clone()).or_default();
+                *count += 1;
+                *count
+            };
+            let status = answer(&name, attempt);
+            async move {
+                let Some(status) = status else {
+                    return Ok(None);
+                };
+                Err(tame_index::Error::from(tame_index::HttpError::StatusCode {
+                    code: reqwest::StatusCode::from_u16(status).unwrap(),
+                    msg: "the status code is invalid for this protocol",
+                }))
+                .context("sparse index request failed")
+            }
+        },
+    )
+    .await;
+    (results, attempts.into_inner().unwrap())
+}
+
+#[tokio::test(start_paused = true)]
+async fn temporary_registry_errors_are_tried_again() {
+    let (results, attempts) = attempts_for(
+        &["busy", "limited", "down", "forbidden", "fine"],
+        |name, attempt| match name {
+            "busy" if attempt == 1 => Some(503),
+            "limited" if attempt < 3 => Some(429),
+            "down" => Some(499 + attempt as u16), // 500, 501, 502
+            "forbidden" => Some(403),
+            _ => None,
+        },
+    )
+    .await;
+
+    assert!(matches!(results["busy"], Ok(None)));
+    assert!(matches!(results["limited"], Ok(None)));
+    assert!(format!("{:#}", results["down"].as_ref().unwrap_err()).contains("502"));
+    assert!(format!("{:#}", results["forbidden"].as_ref().unwrap_err()).contains("403"));
+    let expected = [
+        ("busy", 2),
+        ("down", 3),
+        ("fine", 1),
+        ("forbidden", 1),
+        ("limited", 3),
+    ];
+    assert_eq!(
+        attempts,
+        expected
+            .map(|(name, count)| (name.to_string(), count))
+            .into()
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn all_attempts_share_the_limit_per_crate() {
+    let started = tokio::time::Instant::now();
+    let calls = std::sync::atomic::AtomicUsize::new(0);
+    let result = fetch_with_retries("slow", &|_| {
+        let first = calls.fetch_add(1, std::sync::atomic::Ordering::Relaxed) == 0;
+        async move {
+            tokio::time::sleep(PER_CRATE_TIMEOUT - Duration::from_secs(1)).await;
+            if !first {
+                return Ok(None);
+            }
+            Err(tame_index::Error::from(tame_index::HttpError::StatusCode {
+                code: reqwest::StatusCode::SERVICE_UNAVAILABLE,
+                msg: "the status code is invalid for this protocol",
+            }))
+            .context("sparse index request failed")
+        }
+    })
+    .await;
+
+    let message = format!("{:#}", result.unwrap_err());
+    assert!(
+        message.contains("timed out") && message.contains("503"),
+        "{message}"
+    );
+    assert_eq!(calls.into_inner(), 2);
+    assert_eq!(started.elapsed(), PER_CRATE_TIMEOUT);
 }
 
 fn fetch_cached(

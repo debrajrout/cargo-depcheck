@@ -14,6 +14,9 @@ for (const file of readdirSync(root, {recursive:true})) {
   const url = origin + base + file.replaceAll('\\', '/').slice(0,-10);
   const html = readFileSync(join(root,file),'utf8');
   urls.push(url);
+  // Smart punctuation turns --flag into a dash, which breaks copied commands.
+  const dash = html.match(/<code[^>]*>[^<]*\s[\u2013\u2014][a-z][^<]*/);
+  if (dash) throw Error(file + ' has a dash in place of -- in: ' + dash[0]);
   for (const [,ref] of html.matchAll(/(?:href|src)="([^"]+)"/g)) {
     const link = new URL(ref, url);
     if (link.origin !== origin) continue;

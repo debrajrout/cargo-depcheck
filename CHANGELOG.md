@@ -24,6 +24,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the install and gating path against the published binary exactly as a user
   gets it, the other builds this checkout's binary and hands it to the action
   via `version: local` to cover inputs that depend on unreleased behavior.
+- **With `--include-dev`, a crate could count as its own dependent.** That
+  needs a cycle through a dev-dependency, such as a test helper that depends
+  on your crate. It raised "relied on by N crates" by one, and with it the
+  score.
 
 ## [0.4.0] - 2026-08-31
 

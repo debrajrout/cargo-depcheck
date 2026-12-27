@@ -21,6 +21,7 @@ pub enum RiskLevel {
 }
 
 impl RiskLevel {
+    /// Critical above 70. Warn starts at DEFAULT_THRESHOLD (40), the default score floor.
     pub fn from_score(score: f64) -> Self {
         let score = rounded(score);
         if score > 70.0 {

@@ -4,13 +4,13 @@ Each directory here is a small Cargo project used by the graph tests in [`src/gr
 
 | Fixture | What it demonstrates | Source | Relevant test |
 | --- | --- | --- | --- |
-| [`build-subdep`](build-subdep/) | A build dependency that itself pulls in another crate, so build edges are followed past the first level. | Local path | [`tests/cli.rs`](../cli.rs) |
+| [`build-subdep`](build-subdep/) | A build dependency that itself pulls in another crate, so build edges are followed past the first level. | Local path | [`src/graph.rs`](../../src/graph.rs) |
 | [`chain`](chain/) | A simple transitive chain: the root depends on `chain-mid`, which depends on `chain-leaf`. | Local path | [`src/graph.rs`](../../src/graph.rs) |
 | [`dep-kinds`](dep-kinds/) | Normal, dev and build dependency kinds in one manifest, for kind filtering. | Local path | [`src/graph.rs`](../../src/graph.rs) |
 | [`multi-member`](multi-member/) | A workspace with more than one member, so member packages are not reported as external dependencies. | Local path | [`src/graph.rs`](../../src/graph.rs) |
 | [`no-deps`](no-deps/) | A package with no dependencies at all, for the empty report case. | Local path | [`tests/cli.rs`](../cli.rs) |
 | [`one-registry-dep`](one-registry-dep/) | A single dependency from the crates.io registry. May need a populated Cargo cache. | Registry | [`tests/cli.rs`](../cli.rs) |
-| [`phantom-dep`](phantom-dep/) | A lockfile entry that is not reachable from the root package, so it should not be reported. | Local path | [`src/graph.rs`](../../src/graph.rs) |
+| [`phantom-dep`](phantom-dep/) | A dev-only crate that shares a dependency with the root. By default it is left out and does not add to the shared crate's dependents. | Local path | [`src/graph.rs`](../../src/graph.rs) |
 | [`yanked-dep`](yanked-dep/) | A registry dependency whose locked version has been yanked. May need a populated Cargo cache. | Registry | [`tests/cli.rs`](../cli.rs) |
 
 ## The chain fixture

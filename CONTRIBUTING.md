@@ -15,6 +15,14 @@ than an hour.
 
 ---
 
+## Which checks run on my pull request?
+
+Open **Select CI checks** in the CI run to see why the Rust jobs ran or
+were skipped. CI checks the whole pull request, including earlier commits.
+Recognized documentation changes still get the package file-list check.
+Changes under `docs/` or `docs-site/` also trigger the documentation build.
+Mixed changes and unrecognized paths run the full suite.
+
 ## Table of contents
 
 - [Community standards](#community-standards)

@@ -54,3 +54,14 @@ Run the installed binary with `depcheck --version` and a sample project. Check c
 - If only crates.io failed, first check whether the exact version is already indexed. Retry the failed publish job only if it is absent.
 - For a defective published release, document the impact and ship a corrected version. Consider a crate yank for serious failures. Never repoint a published CLI tag or replace its archives silently.
 - Follow [SECURITY.md](SECURITY.md) for a suspected compromise.
+
+
+## Check changelog links before tagging
+
+While preparing the release pull request, also verify the changelog version links with the pre-tag check (substitute the new version for `X.Y.Z`):
+
+```sh
+python tools/check_release.py vX.Y.Z --pre-tag
+```
+
+This confirms the `[Unreleased]` compare link, the new version heading, and every bracketed version link definition in `CHANGELOG.md` are present and point at the right tags, so broken version links are fixed in the release PR instead of after tagging.

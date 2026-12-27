@@ -199,7 +199,7 @@ src/
 ├── analyze.rs      Shared graph → metadata → advisory → scoring pipeline
 ├── baseline.rs     Saved baseline of known findings for later comparison
 ├── config.rs       Project configuration from Cargo.toml metadata
-├── explain.rs      Per-crate explanation of a finding 
+├── explain.rs     How one crate got its score, and what brings it in
 ├── markdown.rs     Markdown report output
 ├── cli.rs          Clap arguments + cargo plugin wrapper
 ├── graph.rs        cargo metadata, BFS, DependencyNode (unit tests here, against tests/fixtures/)

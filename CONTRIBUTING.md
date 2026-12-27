@@ -216,11 +216,12 @@ tests/
                      against — no network needed to run `cargo metadata` on them
 ```
 
-**Pipeline:**
-
+**Pipeline:** ([code tour](docs/code-tour.md))
 ```
 graph → registry + advisories → score → report
-                                    ↘ compatible lockfile upgrade → verify/rollback
+                                      ↘ explain (one crate)
+                                      ↘ baseline comparison
+                 ↘ compatible lockfile upgrade → verify/rollback
 ```
 
 Read [README.md](README.md) for user-facing behavior and scoring tables.

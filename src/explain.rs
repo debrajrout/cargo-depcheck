@@ -44,6 +44,18 @@ pub async fn run(args: &Args, crate_name: &str, max_paths: usize) -> Result<()> 
         );
         std::process::exit(2);
     }
+    // A single-crate explanation has no ranked list to compare or limit.
+    // Allow --fail-on because CI jobs can set CARGO_DEPCHECK_FAIL_ON globally.
+    for (provided, flag) in [
+        (args.baseline.is_some(), "--baseline"),
+        (args.write_baseline.is_some(), "--write-baseline"),
+        (args.top.is_some(), "--top"),
+    ] {
+        if provided {
+            eprintln!("error: {flag} cannot be used with explain");
+            std::process::exit(2);
+        }
+    }
     let machine_readable = format.is_machine_readable();
     let now = Timestamp::now();
     let analysis = analyze::run(args, machine_readable, now).await?;

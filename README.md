@@ -39,16 +39,17 @@ Each release archive has a matching `.sha256` file. Download both into the same 
 
 ```bash
 # Linux
-sha256sum -c cargo-depcheck-<version>-x86_64-unknown-linux-gnu.tar.gz.sha256
+sha256sum -c cargo-depcheck-v0.4.0-x86_64-unknown-linux-musl.sha256
 
 # macOS
-shasum -a 256 -c cargo-depcheck-<version>-aarch64-apple-darwin.tar.gz.sha256
+shasum -a 256 -c cargo-depcheck-v0.4.0-aarch64-apple-darwin.sha256
 ```
 
 ```powershell
-# Windows (PowerShell): compare the printed hash with the contents of the .sha256 file
-Get-FileHash .\cargo-depcheck-<version>-x86_64-pc-windows-msvc.zip -Algorithm SHA256
-Get-Content .\cargo-depcheck-<version>-x86_64-pc-windows-msvc.zip.sha256
+# Windows (PowerShell): prints True when the download matches
+$name = "cargo-depcheck-v0.4.0-x86_64-pc-windows-msvc"
+$expected = (-split (Get-Content ".\$name.sha256"))[0]
+(Get-FileHash ".\$name.zip" -Algorithm SHA256).Hash -eq $expected
 ```
 
 Only extract the archive if the check reports `OK` (or the two Windows hashes match). If it does not, delete the download and fetch it again from the release page — do not run the binary.

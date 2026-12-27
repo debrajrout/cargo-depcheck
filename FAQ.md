@@ -16,7 +16,7 @@ Yes. The README documents GitHub Action usage and score based failure thresholds
 
 ## Does it change my Cargo files?
 
-No. The tool reports health information and suggested actions. Review and apply dependency updates yourself so lockfile changes stay intentional.
+A normal scan only reports health information and suggested actions, but `cargo depcheck upgrade --compatible` does write `Cargo.lock`. Use `--dry-run` with the upgrade command to preview the changes first, and add `--locked` to a scan when the lockfile must be preserved exactly as it is.
 
 ## How do I get support?
 

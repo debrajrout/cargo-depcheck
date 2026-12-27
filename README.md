@@ -35,7 +35,7 @@ Later runs reuse Cargo's caches.
 
 ### Verify a prebuilt download
 
-Each release archive has a matching `.sha256` file. Download both into the same folder and check the archive against it before extracting:
+Each release archive has a matching `.sha256` file. Download both into the same folder and check the archive before extracting it. Both files come from the same release, so this catches a damaged or incomplete download but does not prove who built it.
 
 ```bash
 # Linux

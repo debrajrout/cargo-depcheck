@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-27
+
+### Migration
+
+- CI scripts should reserve exit code 1 for policy failures and handle operational errors with codes 4 through 6.
+- Update JSON consumers to accept schema 5. Older baseline entries without a source are treated as crates.io dependencies.
+
 ### Added
 
 - Reports and explanations accept Cargo feature flags, target triples and workspace package selection.
@@ -628,6 +635,9 @@ way to adopt the gate on a project that already has a backlog.
 - Dependabot for `cargo` and `github-actions` dependency updates.
 - Contribution guides, issue/PR templates, CODEOWNERS, and Code of Conduct.
 
-[Unreleased]: https://github.com/debrajrout/cargo-depcheck/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/debrajrout/cargo-depcheck/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/debrajrout/cargo-depcheck/compare/v0.4.0...v0.5.0
+[0.4.0]: https://github.com/debrajrout/cargo-depcheck/compare/v0.3.1...v0.4.0
+[0.3.1]: https://github.com/debrajrout/cargo-depcheck/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/debrajrout/cargo-depcheck/releases/tag/v0.3.0
 [0.2.0]: https://github.com/debrajrout/cargo-depcheck/releases/tag/v0.2.0

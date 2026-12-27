@@ -3,7 +3,7 @@ title: Review compatible upgrades
 description: Preview Cargo.lock changes, verify the build and review the resulting diff.
 ---
 
-Start from a clean checkout with an up-to-date, committed lockfile. In v0.4.0, Cargo metadata resolution can refresh a stale lockfile even during a preview. Use a disposable checkout if you need to preserve the original files.
+Commit an up-to-date Cargo.lock before starting. Both preview and apply require a current lockfile. If rollback fails, preserve the backup and recover the original lockfile before retrying.
 
 ## Preview and apply
 

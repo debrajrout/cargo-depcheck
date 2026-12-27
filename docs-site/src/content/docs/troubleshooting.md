@@ -9,7 +9,7 @@ Check `cargo install --list` and confirm the Cargo bin directory is on PATH. Run
 
 ## Offline analysis exits with code 3
 
-Run `cargo depcheck` once with network access in the same environment. Persist the Cargo registry and RustSec advisory caches between CI jobs. Retry with `cargo depcheck --offline`. In v0.4.0 use `--offline --locked` together to prevent network access and lockfile updates.
+Populate the Cargo registry and RustSec caches with an online scan in the same environment. Retry with `cargo depcheck --frozen` to use cached data and keep Cargo.lock unchanged.
 
 `--no-fetch` only skips the advisory database refresh. With `--no-advisories` you lose the advisory signal entirely. Treat unknown results as incomplete coverage.
 

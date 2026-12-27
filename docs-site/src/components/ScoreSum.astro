@@ -1,0 +1,26 @@
+---
+// From `cargo depcheck explain time` on a project locked to time 0.1.42.
+const parts = [
+  { points: 30, max: 50, label: 'Security', note: 'RUSTSEC-2020-0071' },
+  { points: 25, max: 25, label: 'Version lag', note: '2 breaking releases behind' },
+  { points: 3, max: 15, label: 'Maintenance', note: 'Last release 147 days ago' },
+];
+---
+<div class="dc-sum not-content">
+  <div class="dc-parts">
+    {parts.map((p) => (
+      <div class="dc-part" style={`flex-grow:${p.points}`}>
+        <b>{p.points}</b><span>of {p.max}</span>
+        <strong>{p.label}</strong>
+        <small>{p.note}</small>
+      </div>
+    ))}
+  </div>
+  <p class="dc-total">
+    <span>58 points</span> <span>× 1.15 graph weight</span> <strong>= 66.6</strong>
+  </p>
+  <dl class="dc-after">
+    <div><dt>After a compatible upgrade to 0.1.45</dt><dd>66.6</dd></div>
+    <div><dt>After moving to 0.3.55</dt><dd class="dc-good">3.5</dd></div>
+  </dl>
+</div>

@@ -216,7 +216,7 @@ tests/
                      against — no network needed to run `cargo metadata` on them
 ```
 
-**Pipeline:** ([code tour](docs/code-tour.md))
+**Pipeline:** ([code tour](https://github.com/debrajrout/cargo-depcheck/wiki/Code-tour))
 ```
 graph → registry + advisories → score → report
                                       ↘ explain (one crate)

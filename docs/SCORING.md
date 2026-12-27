@@ -133,3 +133,21 @@ an older release; version lag separately captures that pin.
   known CVEs. Use depcheck to decide *what to upgrade next*.
 
 [deny]: https://github.com/EmbarkStudios/cargo-deny
+
+
+## The total is capped, and levels come from the rounded score
+
+The components can add up to more than the scale allows, so `compute` caps the final score at 100. A crate with 50 security, 25 version lag and 15 maintenance has a base of 90. With a graph weight of 1.5 the raw total is 135, and the printed score is 100, not 135.
+
+Scores are rounded to one decimal place before the level is set:
+
+| Rounded score | Level |
+| --- | --- |
+| Above 70 | Critical |
+| 40 to 70 | Warning |
+| Below 40 | Notice, or healthy when the score is 0 |
+
+Two more rules are easy to miss when checking a score by hand:
+
+- A yanked version and an advisory do not add up. The security component is the larger of the two values, not their sum.
+- If registry data is missing, version lag and maintenance are both 0 and the crate is marked unknown. A low score in that case means the data was not there. It is not a sign of health.

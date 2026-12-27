@@ -1,7 +1,4 @@
-//! CLI-level integration tests. Network-free by construction: every test
-//! here targets `tests/fixtures/no-deps`, a crate with zero dependencies, so
-//! the crates.io fetch phase has nothing to attempt and every run completes
-//! instantly regardless of network availability.
+//! CLI integration tests. Registry fixtures require an initial cache warm-up.
 
 use assert_cmd::Command;
 use predicates::prelude::*;
@@ -155,6 +152,64 @@ fn invalid_flag_value_exits_two() {
 }
 
 #[test]
+fn json_flag_conflicts_with_different_format() {
+    for format in ["human", "markdown", "sarif"] {
+        depcheck()
+            .args([
+                "depcheck",
+                "--json",
+                "--format",
+                format,
+                "--no-advisories",
+                "--manifest-path",
+                NO_DEPS_MANIFEST,
+            ])
+            .assert()
+            .code(2)
+            .stderr(predicate::str::contains("--json"))
+            .stderr(predicate::str::contains(format!("--format {format}")));
+    }
+}
+
+#[test]
+fn json_flag_accepts_matching_format_json() {
+    let assert = depcheck()
+        .args([
+            "depcheck",
+            "--json",
+            "--format",
+            "json",
+            "--no-advisories",
+            "--manifest-path",
+            NO_DEPS_MANIFEST,
+        ])
+        .assert()
+        .success();
+    let _: serde_json::Value =
+        serde_json::from_slice(&assert.get_output().stdout).expect("valid JSON report");
+}
+
+#[test]
+fn explain_rejects_conflicting_json_and_format() {
+    depcheck()
+        .args([
+            "depcheck",
+            "explain",
+            "serde",
+            "--json",
+            "--format",
+            "markdown",
+            "--no-advisories",
+            "--manifest-path",
+            NO_DEPS_MANIFEST,
+        ])
+        .assert()
+        .code(2)
+        .stderr(predicate::str::contains("--json"))
+        .stderr(predicate::str::contains("--format markdown"));
+}
+
+#[test]
 fn top_rejects_zero_rather_than_silently_reporting_nothing() {
     depcheck()
         .args([
@@ -195,6 +250,74 @@ fn markdown_output_is_plain_and_carries_the_sticky_comment_marker() {
         "ANSI escape leaked into Markdown: {stdout:?}"
     );
     assert!(stdout.contains("cargo-depcheck —"), "{stdout}");
+}
+
+#[test]
+fn thresholds_are_checked_for_cli_environment_and_manifest() {
+    for invalid in ["NaN", "inf", "-inf", "-1", "101"] {
+        depcheck()
+            .args([
+                "depcheck",
+                &format!("--threshold={invalid}"),
+                "--no-advisories",
+                "--manifest-path",
+                NO_DEPS_MANIFEST,
+            ])
+            .assert()
+            .code(2)
+            .stderr(predicate::str::contains("threshold"));
+    }
+    depcheck()
+        .env("CARGO_DEPCHECK_THRESHOLD", "NaN")
+        .args([
+            "depcheck",
+            "--no-advisories",
+            "--manifest-path",
+            NO_DEPS_MANIFEST,
+        ])
+        .assert()
+        .code(2);
+    let root = copy_no_deps_fixture();
+    let path = root.join("Cargo.toml");
+    let manifest = fs::read_to_string(&path).unwrap();
+    fs::write(
+        &path,
+        format!("{manifest}\n[package.metadata.depcheck]\nthreshold = 101\n"),
+    )
+    .unwrap();
+    depcheck()
+        .current_dir(&root)
+        .args(["depcheck", "--no-advisories"])
+        .assert()
+        .code(2)
+        .stderr(predicate::str::contains("threshold"));
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn malformed_or_degraded_baselines_are_usage_errors() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("baseline.json");
+    for body in [
+        r#"{}"#,
+        r#"{"findings":[{"name":"","version":"1.0.0"}]}"#,
+        r#"{"findings":[{"name":"demo","version":"bad"}]}"#,
+        r#"{"findings":[{"name":"demo","version":"1.0.0","level":"typo"}]}"#,
+        r#"{"findings":[],"summary":{"degraded":true}}"#,
+    ] {
+        fs::write(&path, body).unwrap();
+        depcheck()
+            .args([
+                "depcheck",
+                "--no-advisories",
+                "--manifest-path",
+                NO_DEPS_MANIFEST,
+                "--baseline",
+            ])
+            .arg(&path)
+            .assert()
+            .code(2);
+    }
 }
 
 #[test]
@@ -322,6 +445,24 @@ fn explain_help_documents_the_path_limit() {
 }
 
 #[test]
+fn explain_rejects_a_zero_path_limit() {
+    depcheck()
+        .args([
+            "depcheck",
+            "explain",
+            "chain-leaf",
+            "--max-paths",
+            "0",
+            "--no-advisories",
+            "--manifest-path",
+            PATH_CHAIN_MANIFEST,
+        ])
+        .assert()
+        .code(2)
+        .stderr(predicate::str::contains("--max-paths"));
+}
+
+#[test]
 fn explain_reports_a_path_dependency_with_its_dependency_path() {
     // The `chain` fixture is all path dependencies, so this stays
     // network-free while still exercising the real path search:
@@ -331,6 +472,8 @@ fn explain_reports_a_path_dependency_with_its_dependency_path() {
             "depcheck",
             "explain",
             "chain-leaf",
+            "--max-paths",
+            "1",
             "--no-advisories",
             "--color",
             "never",
@@ -355,6 +498,158 @@ fn upgrade_help_documents_the_safety_controls() {
         .stdout(predicate::str::contains("--compatible"))
         .stdout(predicate::str::contains("--dry-run"))
         .stdout(predicate::str::contains("--no-verify"));
+}
+
+#[test]
+fn analysis_scope_resolves_features_and_platforms_offline() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    for name in ["app", "base", "extra", "win", "linux"] {
+        let path = root.join(name);
+        fs::create_dir_all(path.join("src")).unwrap();
+        fs::write(path.join("src/lib.rs"), "").unwrap();
+        fs::write(
+            path.join("Cargo.toml"),
+            format!("[package]\nname = '{name}'\nversion = '0.1.0'\nedition = '2021'\n"),
+        )
+        .unwrap();
+    }
+    let manifest = root.join("app/Cargo.toml");
+    let mut contents = fs::read_to_string(&manifest).unwrap();
+    contents.push_str(
+        r#"
+[features]
+default = ["dep:base"]
+extras = ["dep:extra"]
+[dependencies]
+base = { path = "../base", optional = true }
+extra = { path = "../extra", optional = true }
+[target.'cfg(windows)'.dependencies]
+win = { path = "../win" }
+[target.'cfg(target_os = "linux")'.dependencies]
+linux = { path = "../linux" }
+"#,
+    );
+    fs::write(&manifest, contents).unwrap();
+    let run = |flags: &[&str]| {
+        let mut cmd = depcheck();
+        cmd.args(["depcheck", "--manifest-path"])
+            .arg(&manifest)
+            .args(["--offline", "--no-advisories", "--json", "--threshold", "0"])
+            .args(flags);
+        cmd
+    };
+    let names = |flags: &[&str]| {
+        let result = run(flags).assert().success();
+        let json: serde_json::Value = serde_json::from_slice(&result.get_output().stdout).unwrap();
+        let mut names: Vec<_> = json["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item["name"].as_str().unwrap().to_owned())
+            .collect();
+        names.sort();
+        names
+    };
+    assert_eq!(names(&[]), ["base", "linux", "win"]);
+    assert_eq!(names(&["--no-default-features"]), ["linux", "win"]);
+    assert_eq!(
+        names(&["--all-features"]),
+        ["base", "extra", "linux", "win"]
+    );
+    assert_eq!(
+        names(&[
+            "--no-default-features",
+            "-F",
+            "extras",
+            "--target",
+            "x86_64-unknown-linux-gnu"
+        ]),
+        ["extra", "linux"]
+    );
+    assert_eq!(
+        names(&["--target", "x86_64-pc-windows-msvc", "--frozen"]),
+        ["base", "win"]
+    );
+    run(&["--features", "missing"]).assert().code(4);
+    run(&["explain", "extra", "--features", "extras"])
+        .assert()
+        .success();
+}
+
+#[test]
+fn analysis_scope_limits_workspace_roots_and_explain_paths() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let manifest = root.join("workspace/Cargo.toml");
+    for (name, deps) in [
+        ("workspace/app", "corelib = { path = '../corelib' }"),
+        ("workspace/corelib", "shared = { path = '../../shared' }"),
+        (
+            "workspace/tools",
+            "shared = { path = '../../shared' }\nhelper = { path = '../../helper' }",
+        ),
+        ("shared", ""),
+        ("helper", ""),
+    ] {
+        let path = root.join(name);
+        fs::create_dir_all(path.join("src")).unwrap();
+        fs::write(path.join("src/lib.rs"), "").unwrap();
+        let package = path.file_name().unwrap().to_str().unwrap();
+        fs::write(path.join("Cargo.toml"), format!(
+            "[package]\nname = '{package}'\nversion = '0.1.0'\nedition = '2021'\n[dependencies]\n{deps}\n"
+        )).unwrap();
+    }
+    fs::write(
+        &manifest,
+        "[workspace]\nmembers = ['app', 'corelib', 'tools']\nresolver = '2'\n",
+    )
+    .unwrap();
+    let run = |flags: &[&str]| {
+        let mut cmd = depcheck();
+        cmd.args(["depcheck", "--manifest-path"])
+            .arg(&manifest)
+            .args(["--offline", "--no-advisories", "--json", "--threshold", "0"])
+            .args(flags);
+        cmd
+    };
+    let report = |flags: &[&str]| -> serde_json::Value {
+        let result = run(flags).assert().success();
+        serde_json::from_slice(&result.get_output().stdout).unwrap()
+    };
+    let app = report(&["-p", "app"]);
+    assert_eq!(app["summary"]["total"], 1);
+    assert_eq!(app["findings"][0]["name"], "shared");
+    assert_eq!(app["findings"][0]["is_direct"], false);
+    assert_eq!(report(&["-p", "app", "-p", "tools"])["summary"]["total"], 2);
+    let explanation = report(&["explain", "shared", "--package", "app"]);
+    let paths = explanation["paths"].as_array().unwrap();
+    assert_eq!(paths.len(), 1);
+    assert_eq!(paths[0][0]["name"], "app");
+    assert_eq!(paths[0][1]["name"], "corelib");
+    run(&["-p", "shared"])
+        .assert()
+        .code(4)
+        .stderr(predicate::str::contains(
+            "no workspace member named `shared`",
+        ));
+}
+
+#[test]
+fn analysis_scope_rejects_partial_upgrade_verification() {
+    for flag in [
+        "--features=extras",
+        "--all-features",
+        "--no-default-features",
+        "--target=wasm32-unknown-unknown",
+        "--package=app",
+    ] {
+        depcheck()
+            .args(["depcheck", "upgrade", "--compatible", flag])
+            .assert()
+            .code(2)
+            .stderr(predicate::str::contains("cannot be used"));
+    }
 }
 
 #[test]
@@ -419,6 +714,59 @@ fn upgrade_rejects_machine_readable_formats() {
 }
 
 #[test]
+fn upgrade_refuses_stale_and_missing_lockfiles_without_writing() {
+    for dry_run in [true, false] {
+        let root = copy_no_deps_fixture();
+        let manifest = root.join("Cargo.toml");
+        let lock = root.join("Cargo.lock");
+        let original = fs::read(&lock).unwrap();
+        fs::write(
+            &manifest,
+            fs::read_to_string(&manifest)
+                .unwrap()
+                .replace("0.1.0", "0.2.0"),
+        )
+        .unwrap();
+        for missing in [false, true] {
+            if missing {
+                fs::remove_file(&lock).unwrap();
+            }
+            let mut cmd = depcheck();
+            cmd.current_dir(&root)
+                .args(["depcheck", "upgrade", "--compatible", "--no-advisories"]);
+            if dry_run {
+                cmd.arg("--dry-run");
+            }
+            cmd.assert()
+                .failure()
+                .stderr(predicate::str::contains("--locked"));
+            if missing {
+                assert!(!lock.exists());
+            } else {
+                assert_eq!(fs::read(&lock).unwrap(), original);
+            }
+            assert!(!root.join("Cargo.lock.cargo-depcheck.bak").exists());
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+}
+
+#[test]
+fn upgrade_detects_interrupted_transaction_even_without_candidates() {
+    let root = copy_no_deps_fixture();
+    let backup = root.join("Cargo.lock.cargo-depcheck.bak");
+    fs::write(&backup, b"previous").unwrap();
+    depcheck()
+        .current_dir(&root)
+        .args(["depcheck", "upgrade", "--compatible", "--no-advisories"])
+        .assert()
+        .code(6)
+        .stderr(predicate::str::contains("upgrade backup exists"));
+    assert_eq!(fs::read(backup).unwrap(), b"previous");
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn upgrade_dry_run_leaves_lockfile_unchanged() {
     let root = copy_no_deps_fixture();
     let lockfile = root.join("Cargo.lock");
@@ -455,7 +803,7 @@ fn path_dependencies_are_not_applicable_not_unknown() {
     let report: serde_json::Value =
         serde_json::from_slice(&assert.get_output().stdout).expect("valid JSON report");
 
-    assert_eq!(report["schema_version"], 4);
+    assert_eq!(report["schema_version"], 5);
     assert_eq!(report["summary"]["total"], 2);
     assert_eq!(report["summary"]["not_applicable"], 2);
     assert_eq!(report["summary"]["unknown"], 0);
@@ -497,6 +845,80 @@ fn flag_overrides_env_which_overrides_cargo_toml_threshold() {
     fs::remove_dir_all(root).unwrap();
 }
 
+#[test]
+fn sarif_output_from_cli_is_valid_and_keeps_progress_on_stderr() {
+    let lockfile = fs::read_to_string("tests/fixtures/chain/Cargo.lock").unwrap();
+    let package_line = |crate_name: &str| -> u64 {
+        let target = format!("name = \"{crate_name}\"");
+        let mut block_start = None;
+        for (idx, line) in lockfile.lines().enumerate() {
+            if line.trim() == "[[package]]" {
+                block_start = Some((idx + 1) as u64);
+            } else if line.trim() == target {
+                if let Some(start) = block_start {
+                    return start;
+                }
+            }
+        }
+        panic!("could not find [[package]] block for {crate_name} in chain Cargo.lock");
+    };
+
+    let assert = depcheck()
+        .args([
+            "depcheck",
+            "--manifest-path",
+            PATH_CHAIN_MANIFEST,
+            "--offline",
+            "--no-advisories",
+            "--threshold",
+            "0",
+            "--format",
+            "sarif",
+        ])
+        .assert()
+        .success();
+
+    let stdout = String::from_utf8(assert.get_output().stdout.clone()).unwrap();
+    let stderr = String::from_utf8(assert.get_output().stderr.clone()).unwrap();
+    assert!(
+        stderr.contains("Analyzing"),
+        "expected progress message on stderr, got: {stderr:?}"
+    );
+    assert!(
+        !stdout.contains("Analyzing"),
+        "progress message leaked onto stdout: {stdout:?}"
+    );
+
+    let log: serde_json::Value = serde_json::from_str(&stdout).expect("valid SARIF JSON on stdout");
+    assert_eq!(log["version"], "2.1.0");
+
+    let results = log["runs"][0]["results"]
+        .as_array()
+        .expect("runs[0].results must be an array");
+    for expected in ["chain-mid", "chain-leaf"] {
+        let result = results
+            .iter()
+            .find(|r| r["ruleId"] == expected)
+            .unwrap_or_else(|| panic!("missing SARIF result for {expected}: {log}"));
+        let location = &result["locations"][0]["physicalLocation"];
+        let uri = location["artifactLocation"]["uri"]
+            .as_str()
+            .expect("artifactLocation.uri must be a string");
+        assert!(
+            uri.ends_with("Cargo.lock"),
+            "expected {expected} location URI to end with Cargo.lock, got {uri:?}"
+        );
+        let start_line = location["region"]["startLine"]
+            .as_u64()
+            .expect("region.startLine must be an integer");
+        assert_eq!(
+            start_line,
+            package_line(expected),
+            "unexpected startLine for {expected}"
+        );
+    }
+}
+
 /// A fixture pinning one real crates.io dependency (`libc`), with a
 /// committed lockfile, so its resolved version never changes underfoot.
 /// Unlike every other test here, the tests below need the crate's source
@@ -529,10 +951,13 @@ fn warm_up_cache() {
 /// isolates that one real-network dependency the same way `warm_up_cache`
 /// does for the registry side.
 fn warm_up_advisory_db() {
-    depcheck()
-        .args(["depcheck", "--manifest-path", NO_DEPS_MANIFEST])
-        .output()
-        .expect("warm-up advisory fetch failed to even run");
+    static WARM: std::sync::Once = std::sync::Once::new();
+    WARM.call_once(|| {
+        depcheck()
+            .args(["depcheck", "--manifest-path", NO_DEPS_MANIFEST])
+            .assert()
+            .success();
+    });
 }
 
 #[test]
@@ -577,6 +1002,85 @@ fn degraded_registry_with_allow_incomplete_exits_zero() {
 }
 
 const YANKED_DEP_MANIFEST: &str = "tests/fixtures/yanked-dep/Cargo.toml";
+
+#[test]
+fn frozen_baseline_keeps_hidden_warnings_and_round_trips() {
+    let dir = tempfile::tempdir().unwrap();
+    let baseline = dir.path().join("baseline.json");
+    let warm = std::process::Command::new(env!("CARGO"))
+        .args([
+            "metadata",
+            "--locked",
+            "--manifest-path",
+            YANKED_DEP_MANIFEST,
+            "--format-version",
+            "1",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        warm.status.success(),
+        "{}",
+        String::from_utf8_lossy(&warm.stderr)
+    );
+    let scan = || {
+        let mut cmd = depcheck();
+        cmd.env("HTTPS_PROXY", "http://127.0.0.1:9")
+            .env("ALL_PROXY", "http://127.0.0.1:9")
+            .env("CARGO_DEPCHECK_TEST_BATCH_TIMEOUT_MS", "1")
+            .args([
+                "depcheck",
+                "--manifest-path",
+                YANKED_DEP_MANIFEST,
+                "--no-advisories",
+                "--frozen",
+                "--threshold",
+                "100",
+                "--json",
+            ]);
+        cmd
+    };
+    let output = scan()
+        .arg("--write-baseline")
+        .arg(&baseline)
+        .assert()
+        .success();
+    let displayed: serde_json::Value = serde_json::from_slice(&output.get_output().stdout).unwrap();
+    assert_eq!(displayed["findings"], serde_json::json!([]));
+    let saved: serde_json::Value = serde_json::from_slice(&fs::read(&baseline).unwrap()).unwrap();
+    assert_eq!(saved["findings"][0]["name"], "libc");
+    scan().args(["--fail-on", "warn"]).assert().code(1);
+    scan()
+        .args(["--fail-on", "warn", "--baseline"])
+        .arg(&baseline)
+        .assert()
+        .success();
+}
+
+#[test]
+fn incomplete_scan_never_overwrites_a_baseline() {
+    warm_up_cache();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("baseline.json");
+    fs::write(&path, b"previous").unwrap();
+    depcheck()
+        .env("HTTPS_PROXY", "http://127.0.0.1:9")
+        .env("ALL_PROXY", "http://127.0.0.1:9")
+        .env("CARGO_DEPCHECK_TEST_BATCH_TIMEOUT_MS", "1")
+        .args([
+            "depcheck",
+            "--manifest-path",
+            ONE_REGISTRY_DEP_MANIFEST,
+            "--no-advisories",
+            "--allow-incomplete",
+            "--write-baseline",
+        ])
+        .arg(&path)
+        .assert()
+        .code(3)
+        .stderr(predicate::str::contains("refusing to write a baseline"));
+    assert_eq!(fs::read(path).unwrap(), b"previous");
+}
 
 #[test]
 fn yanked_version_is_detected_and_scored() {
@@ -675,4 +1179,30 @@ fn mangen_emits_roff_with_the_binary_name() {
         .stdout(predicate::str::starts_with(".ie"))
         .stdout(predicate::str::contains("cargo\\-depcheck"))
         .stdout(predicate::str::contains("upgrade"));
+}
+
+#[test]
+fn security_gate_requires_advisories() {
+    depcheck()
+        .args([
+            "depcheck",
+            "--fail-on-security",
+            "critical",
+            "--no-advisories",
+            "--manifest-path",
+            NO_DEPS_MANIFEST,
+        ])
+        .assert()
+        .code(2);
+}
+
+#[test]
+fn missing_manifest_is_an_operational_failure() {
+    let dir = tempfile::tempdir().unwrap();
+    depcheck()
+        .args(["depcheck", "--no-advisories", "--manifest-path"])
+        .arg(dir.path().join("missing.toml"))
+        .assert()
+        .code(4)
+        .stderr(predicate::str::contains("cargo metadata"));
 }

@@ -1,6 +1,11 @@
+use std::num::NonZeroUsize;
 use std::path::PathBuf;
 
 use clap::{Parser, Subcommand, ValueEnum};
+
+fn parse_threshold(value: &str) -> anyhow::Result<f64> {
+    crate::config::validate_threshold(value.parse()?)
+}
 
 // Outer struct named "cargo" so `cargo depcheck` works as a subcommand. When
 // cargo invokes a plugin, it passes the subcommand name as the first
@@ -33,6 +38,26 @@ pub struct Args {
     #[arg(long, value_name = "PATH", global = true)]
     pub manifest_path: Option<PathBuf>,
 
+    /// Enable Cargo features (repeatable, space or comma separated)
+    #[arg(short = 'F', long, value_name = "FEATURES", global = true)]
+    pub features: Vec<String>,
+
+    /// Enable all Cargo features for analysis
+    #[arg(long, global = true)]
+    pub all_features: bool,
+
+    /// Disable Cargo's default features for analysis
+    #[arg(long, global = true)]
+    pub no_default_features: bool,
+
+    /// Limit the resolved dependency graph to a Cargo target triple
+    #[arg(long, value_name = "TRIPLE", global = true)]
+    pub target: Option<String>,
+
+    /// Start analysis at this workspace member (repeatable, exact name)
+    #[arg(short = 'p', long = "package", value_name = "NAME", global = true)]
+    pub packages: Vec<String>,
+
     /// Only report dependencies at or above this score. Overrides
     /// `threshold` in `[package.metadata.depcheck]`; tool default is 40.
     /// This controls output only and never weakens `--fail-on`.
@@ -40,6 +65,7 @@ pub struct Args {
         long,
         value_name = "SCORE",
         env = "CARGO_DEPCHECK_THRESHOLD",
+        value_parser = parse_threshold,
         global = true
     )]
     pub threshold: Option<f64>,
@@ -66,9 +92,8 @@ pub struct Args {
     #[arg(long, value_name = "PATH", global = true)]
     pub baseline: Option<PathBuf>,
 
-    /// Write this run's JSON report to PATH for a later `--baseline` run to
-    /// compare against. Writes the file regardless of the output format, and
-    /// never changes this run's own exit code.
+    /// Save a JSON baseline including warnings and critical findings hidden by
+    /// the display threshold. Incomplete scans leave PATH untouched and exit 3.
     #[arg(long, value_name = "PATH", global = true)]
     pub write_baseline: Option<PathBuf>,
 
@@ -90,6 +115,15 @@ pub struct Args {
     #[arg(long, global = true)]
     pub no_fetch: bool,
 
+    /// Require the latest RustSec commit to be at most HOURS old
+    #[arg(
+        long,
+        global = true,
+        conflicts_with = "no_advisories",
+        value_name = "HOURS"
+    )]
+    pub max_advisory_age_hours: Option<u32>,
+
     /// Print only summary counts (including an INCOMPLETE marker when needed)
     #[arg(short, long, global = true)]
     pub quiet: bool,
@@ -105,6 +139,10 @@ pub struct Args {
     /// setting — see --allow-incomplete.)
     #[arg(long, value_enum, env = "CARGO_DEPCHECK_FAIL_ON", global = true)]
     pub fail_on: Option<FailOn>,
+
+    /// Fail on RustSec vulnerabilities independently of health score. Unrated vulnerabilities always count.
+    #[arg(long, value_enum, global = true, conflicts_with = "no_advisories")]
+    pub fail_on_security: Option<SecurityLevel>,
 
     /// Control colored output. `auto` follows NO_COLOR / CLICOLOR_FORCE /
     /// terminal detection; an explicit choice here always wins.
@@ -150,9 +188,9 @@ pub enum UtilityCommand {
         /// Crate name, as it appears in the report
         #[arg(value_name = "CRATE")]
         crate_name: String,
-        /// Maximum dependency paths to print (shortest first)
-        #[arg(long, value_name = "N", default_value_t = 5)]
-        max_paths: usize,
+        /// Maximum dependency paths to print (positive, shortest first)
+        #[arg(long, value_name = "N", default_value = "5")]
+        max_paths: NonZeroUsize,
     },
     /// Update prioritized dependencies within their current compatibility line
     Upgrade {
@@ -175,6 +213,15 @@ pub enum UtilityCommand {
     /// Print a man page (roff) to stdout
     #[command(hide = true)]
     Mangen,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, ValueEnum, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SecurityLevel {
+    Low,
+    Medium,
+    High,
+    Critical,
 }
 
 pub struct UpgradeArgs {
@@ -216,10 +263,38 @@ pub enum OutputFormat {
 }
 
 impl OutputFormat {
+    /// Lowercase CLI name for this format.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Human => "human",
+            Self::Json => "json",
+            Self::Sarif => "sarif",
+            Self::Markdown => "markdown",
+        }
+    }
+
     /// Whether the report body goes to stdout as data rather than as a
     /// terminal rendering — progress lines are redirected to stderr for
     /// every one of these, so stdout stays parseable (or pasteable).
     pub fn is_machine_readable(self) -> bool {
         !matches!(self, Self::Human)
+    }
+}
+
+impl Args {
+    /// Resolve the requested output format from `--format` and the deprecated
+    /// `--json` alias. Rejects combinations where the two disagree instead of
+    /// silently dropping `--json`.
+    pub fn output_format(&self) -> Result<OutputFormat, String> {
+        match (self.json, self.format) {
+            (true, None) | (true, Some(OutputFormat::Json)) => Ok(OutputFormat::Json),
+            (true, Some(format)) => Err(format!(
+                "--json conflicts with --format {}: pass --format {} or --json alone",
+                format.as_str(),
+                format.as_str()
+            )),
+            (false, Some(format)) => Ok(format),
+            (false, None) => Ok(OutputFormat::Human),
+        }
     }
 }

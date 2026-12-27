@@ -6,16 +6,11 @@
 //! Structure follows GitHub's documented requirements:
 //! <https://docs.github.com/en/code-security/code-scanning/integrating-with-code-scanning/sarif-support-for-code-scanning>
 //!
-//! The differentiator worth calling out: `properties.security-severity` is
-//! how GitHub sorts findings, and cargo-audit can only populate it from
-//! CVSS — which 65% of RustSec advisories don't have. depcheck's composite
-//! score populates it for every finding, not just the ones with a CVSS
-//! vector.
-
+//! Only vulnerability rules with a known CVSS score receive security severity.
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::Serialize;
 
 use crate::registry::Metadata;
@@ -76,6 +71,8 @@ struct ReportingConfiguration {
 
 #[derive(Serialize)]
 struct RuleProperties {
+    #[serde(rename = "security-severity", skip_serializing_if = "Option::is_none")]
+    security_severity: Option<String>,
     tags: Vec<&'static str>,
 }
 
@@ -100,8 +97,7 @@ struct SarifResult {
 
 #[derive(Serialize)]
 struct ResultProperties {
-    #[serde(rename = "security-severity")]
-    security_severity: String,
+    health_score: f64,
     tags: Vec<&'static str>,
 }
 
@@ -120,7 +116,7 @@ struct PhysicalLocation {
 
 #[derive(Serialize)]
 struct ArtifactLocation {
-    uri: &'static str,
+    uri: String,
 }
 
 #[derive(Serialize)]
@@ -139,20 +135,40 @@ struct Region {
 pub fn build(
     findings: &[Finding],
     meta_map: &HashMap<String, Metadata>,
-    now: DateTime<Utc>,
+    now: Timestamp,
     lockfile_path: &Path,
 ) -> SarifLog {
     let lines = lockfile_line_numbers(lockfile_path);
+    let root = std::env::var_os("GITHUB_WORKSPACE")
+        .map(std::path::PathBuf::from)
+        .filter(|p| lockfile_path.starts_with(p))
+        .or_else(|| std::env::current_dir().ok())
+        .unwrap_or_default();
+    let uri = lockfile_uri(lockfile_path, &root);
 
     let mut seen_rules = HashSet::new();
     let mut rules = Vec::new();
     let mut results = Vec::new();
 
     for finding in findings {
-        if seen_rules.insert(finding.node.name.clone()) {
-            rules.push(build_rule(&finding.node.name));
+        let severity = finding
+            .advisories
+            .iter()
+            .filter(|a| a.metadata.informational.is_none())
+            .filter_map(|a| a.metadata.cvss.as_ref().map(|cvss| cvss.score()))
+            .filter(|s| *s > 0.0)
+            .max_by(f64::total_cmp)
+            .map(|v| format!("{v:.1}"));
+        let id = match &severity {
+            Some(_) => format!("{}@{}-security", finding.node.name, finding.node.version),
+            None => finding.node.name.clone(),
+        };
+        if seen_rules.insert(id.clone()) {
+            rules.push(build_rule(&id, severity));
         }
-        results.push(build_result(finding, meta_map, now, &lines));
+        let mut result = build_result(finding, meta_map, now, &lines, &uri);
+        result.rule_id = id;
+        results.push(result);
     }
 
     SarifLog {
@@ -176,7 +192,7 @@ pub fn render(log: &SarifLog) -> anyhow::Result<String> {
     Ok(serde_json::to_string_pretty(log)?)
 }
 
-fn build_rule(name: &str) -> ReportingDescriptor {
+fn build_rule(name: &str, security_severity: Option<String>) -> ReportingDescriptor {
     ReportingDescriptor {
         id: name.to_string(),
         name: name.to_string(),
@@ -197,6 +213,7 @@ fn build_rule(name: &str) -> ReportingDescriptor {
         },
         default_configuration: ReportingConfiguration { level: "warning" },
         properties: RuleProperties {
+            security_severity,
             tags: vec!["dependencies", "supply-chain"],
         },
     }
@@ -205,8 +222,9 @@ fn build_rule(name: &str) -> ReportingDescriptor {
 fn build_result(
     finding: &Finding,
     meta_map: &HashMap<String, Metadata>,
-    now: DateTime<Utc>,
+    now: Timestamp,
     lines: &HashMap<(String, String), usize>,
+    uri: &str,
 ) -> SarifResult {
     let level = match finding.risk.level {
         RiskLevel::Critical => "error",
@@ -235,7 +253,10 @@ fn build_result(
     let mut partial_fingerprints = HashMap::new();
     partial_fingerprints.insert(
         "cargo-depcheck/dependency-fingerprint",
-        format!("{}-{}", finding.node.name, finding.node.version),
+        format!(
+            "{}-{}-{}",
+            finding.node.name, finding.node.version, finding.node.source
+        ),
     );
 
     SarifResult {
@@ -244,25 +265,33 @@ fn build_result(
         message: Message { text: message },
         locations: vec![Location {
             physical_location: PhysicalLocation {
-                artifact_location: ArtifactLocation { uri: "Cargo.lock" },
+                artifact_location: ArtifactLocation {
+                    uri: uri.to_string(),
+                },
                 region: Region { start_line },
             },
         }],
         partial_fingerprints,
         properties: ResultProperties {
-            security_severity: security_severity(finding.risk.total),
+            health_score: crate::score::rounded(finding.risk.total),
             tags: vec!["dependencies", "supply-chain"],
         },
     }
 }
 
-/// Maps our 0-100 composite score to GitHub's expected 0.1-10.0
-/// `security-severity` range, which is what GitHub actually sorts findings
-/// by. Every finding gets one — unlike a CVSS-only tool, which can't
-/// populate this for the 65% of RustSec advisories with no CVSS score.
-fn security_severity(total: f64) -> String {
-    let severity = (total / 100.0 * 10.0).clamp(0.1, 10.0);
-    format!("{severity:.1}")
+fn lockfile_uri(path: &Path, root: &Path) -> String {
+    let relative = path
+        .strip_prefix(root)
+        .unwrap_or_else(|_| Path::new("Cargo.lock"));
+    let mut uri = String::new();
+    for byte in relative.to_string_lossy().replace('\\', "/").bytes() {
+        if byte.is_ascii_alphanumeric() || b"-._~/".contains(&byte) {
+            uri.push(byte as char);
+        } else {
+            uri.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    uri
 }
 
 /// Best-effort scan of `Cargo.lock` for each `[[package]]` block's starting
@@ -321,7 +350,7 @@ mod tests {
                 depth: 1,
                 dependent_count: 1,
                 transitive_dependent_count: 1,
-                is_registry: true,
+                source: "crates.io".into(),
                 kind: crate::graph::NodeKind::Normal,
             },
             risk: RiskScore {
@@ -338,21 +367,22 @@ mod tests {
     }
 
     #[test]
-    fn security_severity_maps_the_full_range() {
-        assert_eq!(security_severity(0.0), "0.1");
-        assert_eq!(security_severity(50.0), "5.0");
-        assert_eq!(security_severity(100.0), "10.0");
+    fn nested_lockfile_uri_is_relative_and_escaped() {
+        assert_eq!(
+            lockfile_uri(
+                Path::new("repo/services/my app/Cargo.lock"),
+                Path::new("repo")
+            ),
+            "services/my%20app/Cargo.lock"
+        );
     }
 
     #[test]
-    fn security_severity_never_leaves_the_documented_range() {
-        for total in [-10.0, 0.0, 33.3, 100.0, 500.0] {
-            let s: f64 = security_severity(total).parse().unwrap();
-            assert!(
-                (0.1..=10.0).contains(&s),
-                "security-severity {s} out of range"
-            );
-        }
+    fn security_severity_is_on_the_rule_and_absent_for_health_only_findings() {
+        let value = serde_json::to_value(build_rule("pkg", Some("9.8".into()))).unwrap();
+        assert_eq!(value["properties"]["security-severity"], "9.8");
+        let health = serde_json::to_value(build_rule("pkg", None)).unwrap();
+        assert!(health["properties"].get("security-severity").is_none());
     }
 
     #[test]
@@ -364,7 +394,7 @@ mod tests {
             94.0,
         )];
         let meta_map = HashMap::new();
-        let now = Utc::now();
+        let now = Timestamp::now();
         let log = build(
             &findings,
             &meta_map,
@@ -392,7 +422,7 @@ mod tests {
             test_finding("tokio", Version::new(1, 30, 0), RiskLevel::Warn, 55.0),
         ];
         let meta_map = HashMap::new();
-        let now = Utc::now();
+        let now = Timestamp::now();
         let log = build(
             &findings,
             &meta_map,
@@ -417,7 +447,7 @@ mod tests {
             test_finding("syn", Version::new(3, 0, 0), RiskLevel::Low, 20.0),
         ];
         let meta_map = HashMap::new();
-        let now = Utc::now();
+        let now = Timestamp::now();
         let log = build(
             &findings,
             &meta_map,
@@ -437,7 +467,7 @@ mod tests {
             test_finding("c", Version::new(1, 0, 0), RiskLevel::Low, 10.0),
         ];
         let meta_map = HashMap::new();
-        let now = Utc::now();
+        let now = Timestamp::now();
         let log = build(
             &findings,
             &meta_map,
@@ -458,7 +488,7 @@ mod tests {
             94.0,
         )];
         let meta_map = HashMap::new();
-        let now = Utc::now();
+        let now = Timestamp::now();
         let log = build(
             &findings,
             &meta_map,
@@ -521,7 +551,7 @@ mod tests {
             test_finding("syn", Version::new(2, 0, 0), RiskLevel::Low, 10.0),
         ];
         let meta_map = HashMap::new();
-        let now = Utc::now();
+        let now = Timestamp::now();
         let log = build(
             &findings,
             &meta_map,
@@ -555,7 +585,7 @@ mod tests {
             94.0,
         )];
         let meta_map = HashMap::new();
-        let now = Utc::now();
+        let now = Timestamp::now();
         let log = build(
             &findings,
             &meta_map,

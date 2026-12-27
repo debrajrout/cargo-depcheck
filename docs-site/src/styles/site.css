@@ -1,0 +1,102 @@
+@import '@fontsource-variable/archivo/wdth.css';
+@import '@fontsource-variable/jetbrains-mono';
+
+/* Ink and signal yellow. Yellow is always a fill with ink on it, never text on
+   a light page, so contrast holds in both themes. */
+:root {
+  --dc-yellow: #ffc91f;
+  --dc-ink: #16181f;
+  --dc-warn: #ffc91f;
+  --dc-good: #7fd6a4;
+  --dc-track: #343848;
+  --dc-panel: #1f222c;
+  --sl-font: 'Archivo Variable', sans-serif;
+  --sl-font-mono: 'JetBrains Mono Variable', monospace;
+  --sl-color-accent-low: #3a3216;
+  --sl-color-accent: #ffc91f;
+  --sl-color-accent-high: #ffd95c;
+  --sl-color-bg: #16181f;
+  --sl-color-bg-nav: #16181f;
+  --sl-color-bg-sidebar: #16181f;
+}
+:root[data-theme='light'] {
+  --dc-warn: #e0a400;
+  --dc-good: #0d6b3c;
+  --dc-track: #dcdfe8;
+  --dc-panel: #f3f4f8;
+  --sl-color-accent-low: #fff0bd;
+  --sl-color-accent: #1f3fae;
+  --sl-color-accent-high: #1a3390;
+  --sl-color-bg: #fff;
+  --sl-color-bg-nav: #fff;
+  --sl-color-bg-sidebar: #fff;
+}
+
+.site-title { color: var(--sl-color-white); font-weight: 700; font-stretch: 88%; gap: .7rem; }
+h1, h2, h3 { font-stretch: 88%; letter-spacing: -.01em; text-wrap: balance; }
+.sidebar-content a[aria-current='page'],
+.sidebar-content a[aria-current='page']:is(:hover, :focus) {
+  background: var(--dc-yellow); color: var(--dc-ink); font-weight: 650;
+}
+.sl-markdown-content table { font-size: .94rem; }
+.sl-markdown-content img { border-radius: .4rem; }
+:focus-visible { outline: 3px solid var(--sl-color-accent); outline-offset: 2px; }
+
+/* Terminal output: the web font has no box-drawing glyphs, so borders drift
+   unless the whole block uses one system font. */
+.expressive-code pre[data-language='text'] code { font-family: Consolas, Menlo, 'DejaVu Sans Mono', 'Liberation Mono', monospace; }
+
+/* Home page */
+.dc-hero { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2.5rem; padding-block: clamp(1.5rem, 5vw, 4rem); }
+.dc-hero h1 { margin: 0; font-size: clamp(2.6rem, 6vw, 4.6rem); font-weight: 780; font-stretch: 80%; line-height: 1; color: var(--sl-color-white); }
+.dc-tagline { margin: 1.25rem 0 1.75rem; max-width: 34rem; font-size: 1.15rem; line-height: 1.55; color: var(--sl-color-gray-2); }
+.dc-install { display: flex; max-width: 29rem; border: 1px solid var(--sl-color-gray-4); border-radius: .4rem; overflow: hidden; }
+.dc-install code { flex: 1; min-width: 0; padding: .8rem 1rem; font: 500 .88rem/1.4 var(--sl-font-mono); color: var(--sl-color-white); overflow-x: auto; white-space: nowrap; }
+.dc-install button { min-width: 5.5rem; border: 0; border-inline-start: 1px solid var(--sl-color-gray-4); background: var(--dc-panel); color: var(--sl-color-white); font: 600 .88rem var(--sl-font); cursor: pointer; }
+.dc-install button:hover { background: var(--dc-yellow); color: var(--dc-ink); }
+.dc-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .9rem 1.5rem; margin: 1.25rem 0 0; }
+.dc-actions a { color: var(--sl-color-white); font-weight: 600; text-underline-offset: .25em; }
+.dc-actions .dc-primary { padding: .75rem 1.2rem; border-radius: .4rem; background: var(--dc-yellow); color: var(--dc-ink); text-decoration: none; }
+.dc-actions .dc-primary:hover { background: #ffd95c; }
+
+.dc-report { margin: 0; align-self: center; }
+.dc-cmd { font: 500 .95rem var(--sl-font-mono); color: var(--sl-color-gray-2); padding-bottom: .9rem; }
+.dc-report ol { list-style: none; margin: 0; padding: 0; border-block-start: 2px solid var(--sl-color-white); }
+.dc-report li { display: grid; grid-template-columns: 1fr auto; gap: .5rem 1rem; padding: 1.05rem 0; border-block-end: 1px solid var(--sl-color-gray-5); }
+.dc-crate { align-self: end; overflow-wrap: anywhere; font-size: 1.1rem; color: var(--sl-color-white); }
+.dc-crate span, .dc-why, .dc-report figcaption { color: var(--sl-color-gray-3); font-size: .92rem; }
+.dc-score { font-size: 1.7rem; font-weight: 720; font-stretch: 80%; line-height: 1; font-variant-numeric: tabular-nums; color: var(--sl-color-white); }
+.dc-bar { grid-column: 1 / -1; height: .7rem; background: var(--dc-track); }
+.dc-bar i { display: block; height: 100%; background: var(--dc-warn); }
+.dc-why { grid-column: 1 / -1; }
+.dc-report figcaption { padding-top: .8rem; }
+
+.dc-parts { display: flex; gap: 3px; }
+.dc-part { flex: 1 1 8.5rem; padding: 1rem; background: var(--dc-panel); color: var(--sl-color-gray-2); border-block-start: .5rem solid var(--dc-warn); }
+.dc-part b { font-size: 2.2rem; font-stretch: 80%; line-height: 1; margin-inline-end: .35rem; color: var(--sl-color-white); }
+.dc-part span, .dc-part small { font-size: .88rem; }
+.dc-part strong { display: block; margin-top: .7rem; color: var(--sl-color-white); }
+.dc-total { display: flex; flex-wrap: wrap; align-items: baseline; gap: .3rem .7rem; margin: 1.1rem 0; font-size: 1.15rem; color: var(--sl-color-gray-2); }
+.dc-total strong { font-size: 2.2rem; font-stretch: 80%; line-height: 1; color: var(--sl-color-white); }
+.dc-after { max-width: 34rem; margin: 0 0 1.5rem; border-block-start: 1px solid var(--sl-color-gray-5); }
+.dc-after div { display: flex; justify-content: space-between; gap: 1rem; padding: .7rem 0; border-block-end: 1px solid var(--sl-color-gray-5); }
+.dc-after dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--sl-color-white); }
+.dc-after .dc-good { color: var(--dc-good); }
+
+.dc-steps { margin-block: 1.25rem; border-block-start: 2px solid var(--sl-color-white); }
+.dc-steps a { display: grid; gap: .5rem 2rem; padding: 1.1rem .75rem; border-block-end: 1px solid var(--sl-color-gray-5); color: var(--sl-color-gray-2); text-decoration: none; }
+.dc-steps a:hover { background: var(--dc-panel); }
+.dc-steps code { font: 500 .9rem/1.5 var(--sl-font-mono); color: var(--sl-color-white); overflow-wrap: anywhere; }
+.dc-install code span, .dc-steps code span { white-space: nowrap; }
+.dc-steps strong { display: block; color: var(--sl-color-white); }
+.dc-steps a:hover strong { text-decoration: underline; text-underline-offset: .2em; }
+
+@media (min-width: 50rem) {
+  .dc-hero { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 4.5rem; }
+  .dc-steps a { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); align-items: center; }
+}
+@media (max-width: 36rem) {
+  .dc-install code { white-space: normal; }
+  .dc-parts { flex-direction: column; }
+  .dc-part { flex-basis: auto; border-block-start: 0; border-inline-start: .5rem solid var(--dc-warn); }
+}

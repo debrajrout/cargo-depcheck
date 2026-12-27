@@ -4,11 +4,12 @@ use std::pin::Pin;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
-use chrono::{DateTime, Utc};
+use futures_util::{stream, StreamExt};
+use jiff::Timestamp;
 use reqwest::Client;
 use semver::Version;
 use tame_index::index::{AsyncRemoteSparseIndex, FileLock};
-use tame_index::utils::flock::LockOptions;
+use tame_index::utils::flock::{LockError, LockOptions};
 use tame_index::{IndexKrate, IndexLocation, IndexUrl, SparseIndex};
 
 /// Derived from `Cargo.toml`'s `repository` field so the contact URL can
@@ -26,13 +27,7 @@ const USER_AGENT: &str = concat!(
 /// whole run.
 const PER_CRATE_TIMEOUT: Duration = Duration::from_secs(20);
 
-/// Hard ceiling on the *entire* batch. `AsyncRemoteSparseIndex::krates()`
-/// only applies `PER_CRATE_TIMEOUT` to crates after the first — the first
-/// one it processes goes through an untimed path that retries a connect or
-/// timeout error forever with no cap or backoff (verified: a single
-/// dependency against an unreachable proxy hangs indefinitely without this).
-/// This is a gap in the upstream API, not something callers can configure
-/// around, so the whole call is wrapped here instead.
+/// Deadline for the whole queue including requests waiting for a slot.
 const BATCH_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// Reads `BATCH_TIMEOUT`, unless overridden for tests. A hardcoded 60s bound
@@ -62,7 +57,7 @@ pub struct Metadata {
     /// `pubtime` field, unlike the old crates.io JSON API's crate-level
     /// `updated_at`, which was bumped by yanks and metadata edits and
     /// couldn't distinguish "abandoned" from "stable and old."
-    pub updated_at: DateTime<Utc>,
+    pub updated_at: Option<Timestamp>,
     /// Every version of this crate that has been yanked.
     pub yanked_versions: Vec<Version>,
 }
@@ -137,17 +132,31 @@ impl SparseRegistry {
         })
     }
 
-    /// A shared lock compatible with cargo's own reads of the same cache.
-    /// Non-blocking: if another cargo process holds it exclusively (e.g. a
-    /// concurrent `cargo build` updating the index), this fails fast rather
-    /// than stalling the whole run — the caller folds that into the existing
-    /// per-crate failure handling instead of treating it as fatal.
-    fn lock(&self) -> Result<FileLock> {
-        LockOptions::cargo_package_lock(None)
-            .context("failed to configure cargo's package cache lock")?
-            .shared()
-            .try_lock()
-            .context("failed to lock cargo's package cache")
+    // Cargo metadata briefly takes the exclusive lock. Give concurrent
+    // commands a chance to finish without blocking a Tokio worker.
+    async fn lock(options: LockOptions<'_>, budget: Duration) -> Result<FileLock> {
+        let shared = options.shared();
+        let deadline = tokio::time::Instant::now() + budget;
+        let mut delay = Duration::from_millis(25);
+        loop {
+            match shared.try_lock() {
+                Err(tame_index::Error::Lock(err))
+                    if matches!(err.source, LockError::Contested)
+                        && tokio::time::Instant::now() < deadline =>
+                {
+                    tokio::time::sleep_until(deadline.min(tokio::time::Instant::now() + delay))
+                        .await;
+                    delay = (delay * 2).min(Duration::from_millis(250));
+                }
+                result => return result.context("failed to lock cargo's package cache"),
+            }
+        }
+    }
+
+    async fn package_lock(&self) -> Result<FileLock> {
+        let options = LockOptions::cargo_package_lock(None)
+            .context("failed to configure cargo's package cache lock")?;
+        Self::lock(options, Duration::from_secs(2)).await
     }
 }
 
@@ -157,7 +166,10 @@ impl IndexSource for SparseRegistry {
         names: BTreeSet<String>,
     ) -> Pin<Box<dyn Future<Output = FetchResults> + Send + 'a>> {
         Box::pin(async move {
-            let lock = match self.lock() {
+            if names.is_empty() {
+                return BTreeMap::new();
+            }
+            let lock = match self.package_lock().await {
                 Ok(lock) => lock,
                 Err(err) => {
                     return names
@@ -182,40 +194,78 @@ impl IndexSource for SparseRegistry {
                     .collect();
             }
 
-            let timeout = batch_timeout();
-            let requested = names.clone();
-            let raw = tokio::time::timeout(
-                timeout,
-                self.remote
-                    .krates(names, true, Some(PER_CRATE_TIMEOUT), &lock),
-            )
-            .await;
-
-            let Ok(raw) = raw else {
-                return requested
-                    .into_iter()
-                    .map(|name| {
-                        (
-                            name,
-                            Err(anyhow::anyhow!(
-                                "sparse index request did not complete within {timeout:?}"
-                            )),
-                        )
-                    })
-                    .collect();
-            };
-
-            raw.into_iter()
-                .map(|(name, result)| {
-                    let result = result
-                        .map_err(|err| anyhow::anyhow!("{err}"))
-                        .context("sparse index request failed")
-                        .and_then(|krate| krate.as_ref().map(to_metadata).transpose());
-                    (name, result)
-                })
-                .collect()
+            let lock = &lock;
+            collect_batch(names, batch_timeout(), |name| async move {
+                let krate = self
+                    .remote
+                    .krate_async(name.as_str().try_into()?, true, lock)
+                    .await
+                    .context("sparse index request failed")?;
+                krate.as_ref().map(to_metadata).transpose()
+            })
+            .await
         })
     }
+}
+
+// Drop outstanding requests at the deadline while preserving every completed result.
+async fn collect_batch<F, Fut>(names: BTreeSet<String>, timeout: Duration, fetch: F) -> FetchResults
+where
+    F: Fn(String) -> Fut,
+    Fut: Future<Output = Result<Option<Metadata>>>,
+{
+    let mut pending = names.clone();
+    let mut results = FetchResults::new();
+    let requests = stream::iter(names)
+        .map(|name| {
+            let request = fetch(name.clone());
+            async move {
+                let result = tokio::time::timeout(PER_CRATE_TIMEOUT, request)
+                    .await
+                    .context("registry request timed out")
+                    .and_then(|v| v);
+                (name, result)
+            }
+        })
+        .buffer_unordered(16);
+    tokio::pin!(requests);
+    let deadline = tokio::time::Instant::now() + timeout;
+    while let Ok(Some((name, result))) = tokio::time::timeout_at(deadline, requests.next()).await {
+        pending.remove(&name);
+        results.insert(name, result);
+    }
+    for name in pending {
+        results.insert(
+            name,
+            Err(anyhow::anyhow!(
+                "sparse index request did not complete within {timeout:?}"
+            )),
+        );
+    }
+    results
+}
+
+#[tokio::test]
+async fn partial_batch_preserves_completed_work_and_marks_only_slow_requests() {
+    let names = BTreeSet::from(["slow".into(), "fast".into(), "failed".into()]);
+    let results = collect_batch(names, Duration::from_millis(50), |name| async move {
+        match name.as_str() {
+            "slow" => std::future::pending().await,
+            "failed" => anyhow::bail!("original error"),
+            _ => Ok(None),
+        }
+    })
+    .await;
+    assert!(matches!(results["fast"], Ok(None)));
+    assert_eq!(
+        results["failed"].as_ref().unwrap_err().to_string(),
+        "original error"
+    );
+    assert!(results["slow"]
+        .as_ref()
+        .unwrap_err()
+        .to_string()
+        .contains("did not complete"));
 }
 
 fn fetch_cached(
@@ -271,12 +321,8 @@ fn to_metadata(krate: &IndexKrate) -> Result<Metadata> {
         .versions
         .iter()
         .filter_map(|v| v.pubtime.as_deref())
-        .filter_map(|t| DateTime::parse_from_rfc3339(t).ok())
-        .map(|t| t.with_timezone(&Utc))
-        .max()
-        // No publish-time data at all (older index entries can lack it):
-        // treat as just published rather than penalizing for missing data.
-        .unwrap_or_else(Utc::now);
+        .filter_map(|t| t.parse::<Timestamp>().ok())
+        .max();
 
     let yanked_versions = krate
         .versions
@@ -304,6 +350,25 @@ fn build_client() -> Result<Client> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn cache_lock_waits_for_short_contention_but_gives_up_when_busy() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = tame_index::PathBuf::from_path_buf(dir.path().to_owned()).unwrap();
+        let options = || LockOptions::cargo_package_lock(Some(root.clone())).unwrap();
+        let writer = options().exclusive(false).try_lock().unwrap();
+        assert!(SparseRegistry::lock(options(), Duration::from_millis(30))
+            .await
+            .is_err());
+        let (reader, ()) = tokio::join!(
+            SparseRegistry::lock(options(), Duration::from_secs(2)),
+            async {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+                drop(writer);
+            }
+        );
+        assert!(reader.is_ok());
+    }
 
     #[test]
     fn user_agent_matches_the_real_repository() {
@@ -351,7 +416,7 @@ mod tests {
             newest_version: Version::new(2, 0, 0),
             max_stable_version: Some(Version::new(1, 5, 0)),
             stable_versions: vec![Version::new(1, 5, 0)],
-            updated_at: Utc::now(),
+            updated_at: Some(Timestamp::now()),
             yanked_versions: Vec::new(),
         };
         assert_eq!(meta.latest_stable(), &Version::new(1, 5, 0));
@@ -363,7 +428,7 @@ mod tests {
             newest_version: Version::new(2, 0, 0),
             max_stable_version: None,
             stable_versions: Vec::new(),
-            updated_at: Utc::now(),
+            updated_at: Some(Timestamp::now()),
             yanked_versions: Vec::new(),
         };
         assert_eq!(meta.latest_stable(), &Version::new(2, 0, 0));
@@ -375,7 +440,7 @@ mod tests {
             newest_version: Version::new(1, 0, 0),
             max_stable_version: None,
             stable_versions: Vec::new(),
-            updated_at: Utc::now(),
+            updated_at: Some(Timestamp::now()),
             yanked_versions: vec![Version::new(0, 9, 0)],
         };
         assert!(meta.is_yanked(&Version::new(0, 9, 0)));
@@ -395,7 +460,7 @@ mod tests {
                 Version::new(1, 9, 0),
                 Version::new(2, 0, 0),
             ],
-            updated_at: Utc::now(),
+            updated_at: Some(Timestamp::now()),
             yanked_versions: Vec::new(),
         };
         assert_eq!(
@@ -422,9 +487,18 @@ mod tests {
             .sort_by(|a, b| a.version.cmp(&b.version));
 
         let meta = to_metadata(&old_but_recent).unwrap();
-        assert_eq!(meta.updated_at.to_rfc3339(), "2026-01-01T00:00:00+00:00");
+        assert_eq!(meta.updated_at.unwrap().to_string(), "2026-01-01T00:00:00Z");
     }
 
+    #[test]
+    fn missing_publish_dates_are_unknown() {
+        let mut version = fake_version("1.2.3", "invalid", false);
+        version.pubtime = None;
+        let data = IndexKrate {
+            versions: vec![version, fake_version("1.2.4", "invalid", false)],
+        };
+        assert!(to_metadata(&data).unwrap().updated_at.is_none());
+    }
     #[test]
     fn to_metadata_excludes_yanked_from_max_stable_version() {
         let krate = IndexKrate {

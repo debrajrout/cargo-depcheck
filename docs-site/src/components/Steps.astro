@@ -1,0 +1,17 @@
+---
+// Commands live here as strings: in MDX prose, `--flag` becomes a typographic dash.
+const steps = [
+  { href: 'report', cmd: 'cargo depcheck', title: 'Read the report', text: 'See the whole graph ranked, with the reasons for each score.' },
+  { href: 'explain', cmd: 'cargo depcheck explain wasi', title: 'Trace one crate', text: 'Find the direct dependency that brings it into your build.' },
+  { href: 'upgrades', cmd: 'cargo depcheck upgrade --compatible --dry-run', title: 'Preview upgrades', text: 'Review the lockfile changes before anything is written.' },
+  { href: 'baselines', cmd: 'cargo depcheck --baseline deps.json --fail-on warn', title: 'Fail only on new findings', text: 'Adopt a policy today and work through the backlog later.' },
+];
+---
+<div class="dc-steps not-content">
+  {steps.map((s) => (
+    <a href={`/cargo-depcheck/${s.href}/`}>
+      <code>{s.cmd.split(' ').map((word) => <><span>{word}</span>{' '}</>)}</code>
+      <span><strong>{s.title}</strong>{s.text}</span>
+    </a>
+  ))}
+</div>

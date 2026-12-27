@@ -120,6 +120,21 @@ score below WARN, `healthy` means a checked score of zero, `unknown` means
 registry metadata was unavailable, and path/git dependencies are
 `not_applicable`.
 
+### Read a JSON report in PowerShell
+
+On Windows, pipe the JSON report into `ConvertFrom-Json` instead of installing `jq`. Save `$LASTEXITCODE` straight after the native command, before anything else can overwrite it:
+
+```powershell
+$json = cargo depcheck --json | Out-String
+$exitCode = $LASTEXITCODE
+$report = $json | ConvertFrom-Json
+$report.summary.total
+$report.findings | ForEach-Object { $_.name }
+"Exit code: $exitCode"
+```
+
+When there are no findings, the `ForEach-Object` line prints nothing. `summary.total` still counts every dependency in the graph.
+
 ## Why did this crate score that?
 
 `explain` shows the whole derivation — each signal against its cap with the

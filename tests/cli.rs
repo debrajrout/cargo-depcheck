@@ -152,6 +152,64 @@ fn invalid_flag_value_exits_two() {
 }
 
 #[test]
+fn json_flag_conflicts_with_different_format() {
+    for format in ["human", "markdown", "sarif"] {
+        depcheck()
+            .args([
+                "depcheck",
+                "--json",
+                "--format",
+                format,
+                "--no-advisories",
+                "--manifest-path",
+                NO_DEPS_MANIFEST,
+            ])
+            .assert()
+            .code(2)
+            .stderr(predicate::str::contains("--json"))
+            .stderr(predicate::str::contains(format!("--format {format}")));
+    }
+}
+
+#[test]
+fn json_flag_accepts_matching_format_json() {
+    let assert = depcheck()
+        .args([
+            "depcheck",
+            "--json",
+            "--format",
+            "json",
+            "--no-advisories",
+            "--manifest-path",
+            NO_DEPS_MANIFEST,
+        ])
+        .assert()
+        .success();
+    let _: serde_json::Value =
+        serde_json::from_slice(&assert.get_output().stdout).expect("valid JSON report");
+}
+
+#[test]
+fn explain_rejects_conflicting_json_and_format() {
+    depcheck()
+        .args([
+            "depcheck",
+            "explain",
+            "serde",
+            "--json",
+            "--format",
+            "markdown",
+            "--no-advisories",
+            "--manifest-path",
+            NO_DEPS_MANIFEST,
+        ])
+        .assert()
+        .code(2)
+        .stderr(predicate::str::contains("--json"))
+        .stderr(predicate::str::contains("--format markdown"));
+}
+
+#[test]
 fn top_rejects_zero_rather_than_silently_reporting_nothing() {
     depcheck()
         .args([
@@ -387,6 +445,24 @@ fn explain_help_documents_the_path_limit() {
 }
 
 #[test]
+fn explain_rejects_a_zero_path_limit() {
+    depcheck()
+        .args([
+            "depcheck",
+            "explain",
+            "chain-leaf",
+            "--max-paths",
+            "0",
+            "--no-advisories",
+            "--manifest-path",
+            PATH_CHAIN_MANIFEST,
+        ])
+        .assert()
+        .code(2)
+        .stderr(predicate::str::contains("--max-paths"));
+}
+
+#[test]
 fn explain_reports_a_path_dependency_with_its_dependency_path() {
     // The `chain` fixture is all path dependencies, so this stays
     // network-free while still exercising the real path search:
@@ -396,6 +472,8 @@ fn explain_reports_a_path_dependency_with_its_dependency_path() {
             "depcheck",
             "explain",
             "chain-leaf",
+            "--max-paths",
+            "1",
             "--no-advisories",
             "--color",
             "never",
@@ -730,6 +808,80 @@ fn path_dependencies_are_not_applicable_not_unknown() {
     assert_eq!(report["summary"]["not_applicable"], 2);
     assert_eq!(report["summary"]["unknown"], 0);
     assert_eq!(report["summary"]["healthy"], 0);
+}
+
+#[test]
+fn sarif_output_from_cli_is_valid_and_keeps_progress_on_stderr() {
+    let lockfile = fs::read_to_string("tests/fixtures/chain/Cargo.lock").unwrap();
+    let package_line = |crate_name: &str| -> u64 {
+        let target = format!("name = \"{crate_name}\"");
+        let mut block_start = None;
+        for (idx, line) in lockfile.lines().enumerate() {
+            if line.trim() == "[[package]]" {
+                block_start = Some((idx + 1) as u64);
+            } else if line.trim() == target {
+                if let Some(start) = block_start {
+                    return start;
+                }
+            }
+        }
+        panic!("could not find [[package]] block for {crate_name} in chain Cargo.lock");
+    };
+
+    let assert = depcheck()
+        .args([
+            "depcheck",
+            "--manifest-path",
+            PATH_CHAIN_MANIFEST,
+            "--offline",
+            "--no-advisories",
+            "--threshold",
+            "0",
+            "--format",
+            "sarif",
+        ])
+        .assert()
+        .success();
+
+    let stdout = String::from_utf8(assert.get_output().stdout.clone()).unwrap();
+    let stderr = String::from_utf8(assert.get_output().stderr.clone()).unwrap();
+    assert!(
+        stderr.contains("Analyzing"),
+        "expected progress message on stderr, got: {stderr:?}"
+    );
+    assert!(
+        !stdout.contains("Analyzing"),
+        "progress message leaked onto stdout: {stdout:?}"
+    );
+
+    let log: serde_json::Value = serde_json::from_str(&stdout).expect("valid SARIF JSON on stdout");
+    assert_eq!(log["version"], "2.1.0");
+
+    let results = log["runs"][0]["results"]
+        .as_array()
+        .expect("runs[0].results must be an array");
+    for expected in ["chain-mid", "chain-leaf"] {
+        let result = results
+            .iter()
+            .find(|r| r["ruleId"] == expected)
+            .unwrap_or_else(|| panic!("missing SARIF result for {expected}: {log}"));
+        let location = &result["locations"][0]["physicalLocation"];
+        let uri = location["artifactLocation"]["uri"]
+            .as_str()
+            .expect("artifactLocation.uri must be a string");
+        assert!(
+            uri.ends_with("Cargo.lock"),
+            "expected {expected} location URI to end with Cargo.lock, got {uri:?}"
+        );
+        let start_line = location["region"]["startLine"]
+            .as_u64()
+            .expect("region.startLine must be an integer");
+        assert_eq!(
+            start_line,
+            package_line(expected),
+            "unexpected startLine for {expected}"
+        );
+    }
 }
 
 /// A fixture pinning one real crates.io dependency (`libc`), with a

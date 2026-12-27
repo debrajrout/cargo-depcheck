@@ -41,6 +41,27 @@ If you use [cargo-binstall](https://github.com/cargo-bins/cargo-binstall), `carg
 The first run downloads registry metadata and the RustSec advisory database.
 Later runs reuse Cargo's caches.
 
+### Verify a prebuilt download
+
+Each release archive has a matching `.sha256` file. Download both into the same folder and check the archive before extracting it. Both files come from the same release, so this catches a damaged or incomplete download but does not prove who built it.
+
+```bash
+# Linux
+sha256sum -c cargo-depcheck-v0.4.0-x86_64-unknown-linux-musl.sha256
+
+# macOS
+shasum -a 256 -c cargo-depcheck-v0.4.0-aarch64-apple-darwin.sha256
+```
+
+```powershell
+# Windows (PowerShell): prints True when the download matches
+$name = "cargo-depcheck-v0.4.0-x86_64-pc-windows-msvc"
+$expected = (-split (Get-Content ".\$name.sha256"))[0]
+(Get-FileHash ".\$name.zip" -Algorithm SHA256).Hash -eq $expected
+```
+
+Only extract the archive if the check reports `OK` (or the command prints `True`). If it does not, delete the download and fetch it again from the release page — do not run the binary.
+
 ## Reading the report
 
 The report is a ranked list. Direct dependencies are **bold**, and every row
@@ -126,9 +147,9 @@ Three things it answers that the ranked report can't:
   suppressed by an ignore rule, or excluded as a dev/build dependency is
   stated outright.
 
-Add `--format json` for the same breakdown as data, or `--max-paths N` to see
-more paths. `explain` is a diagnostic: it never fails a build, whatever it
-finds.
+Add `--format json` for the same breakdown as data. Use `--max-paths N` to
+change the default limit of five paths. `N` must be a positive integer.
+`explain` is a diagnostic: it never fails a build based on what it finds.
 
 ## Adopt CI on a project that already has findings
 

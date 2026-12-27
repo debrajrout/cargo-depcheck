@@ -30,11 +30,13 @@ use crate::{advisories, analyze};
 const EXPLAIN_SCHEMA_VERSION: u32 = 1;
 
 pub async fn run(args: &Args, crate_name: &str, max_paths: usize) -> Result<()> {
-    let format = args.format.unwrap_or(if args.json {
-        OutputFormat::Json
-    } else {
-        OutputFormat::Human
-    });
+    let format = match args.output_format() {
+        Ok(format) => format,
+        Err(err) => {
+            eprintln!("error: {err}");
+            std::process::exit(2);
+        }
+    };
     if matches!(format, OutputFormat::Sarif) {
         eprintln!(
             "error: --format sarif describes findings across a project, not one crate's score; \
@@ -100,7 +102,7 @@ pub async fn run(args: &Args, crate_name: &str, max_paths: usize) -> Result<()> 
                     .map(|path| json_path(path.as_slice()))
                     .collect(),
             };
-            println!("{}", serde_json::to_string_pretty(&payload)?);
+            crate::write_report(&format!("{}\n", serde_json::to_string_pretty(&payload)?))?;
         }
         // Markdown shares the human layout: the derivation is a short list of
         // labelled numbers, which reads correctly as an indented code block
@@ -114,7 +116,7 @@ pub async fn run(args: &Args, crate_name: &str, max_paths: usize) -> Result<()> 
                 explanation.write_human(&mut out);
             }
             write_paths(&mut out, crate_name, &paths, max_paths);
-            print!("{out}");
+            crate::write_report(&out)?;
         }
         OutputFormat::Sarif => unreachable!("rejected above"),
     }

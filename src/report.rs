@@ -369,11 +369,10 @@ pub fn render(
     quiet: bool,
     threshold: f64,
     duplicates: &[JsonDuplicate],
-) {
-    print!(
-        "{}",
-        render_to_string(findings, meta_map, now, summary, quiet, threshold, duplicates)
-    );
+) -> Result<()> {
+    crate::write_report(&render_to_string(
+        findings, meta_map, now, summary, quiet, threshold, duplicates,
+    ))
 }
 
 /// Builds the exact text `render()` prints, as a `String` instead of writing

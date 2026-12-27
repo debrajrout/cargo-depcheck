@@ -52,7 +52,7 @@ $expected = (-split (Get-Content ".\$name.sha256"))[0]
 (Get-FileHash ".\$name.zip" -Algorithm SHA256).Hash -eq $expected
 ```
 
-Only extract the archive if the check reports `OK` (or the two Windows hashes match). If it does not, delete the download and fetch it again from the release page — do not run the binary.
+Only extract the archive if the check reports `OK` (or the command prints `True`). If it does not, delete the download and fetch it again from the release page — do not run the binary.
 
 ## Reading the report
 

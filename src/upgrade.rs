@@ -82,24 +82,90 @@ pub async fn run(mut args: Args, upgrade_args: &UpgradeArgs) -> Result<()> {
         return Ok(());
     }
 
+    apply_validated(
+        &runner,
+        &manifest,
+        lockfile,
+        &validated,
+        upgrade_args.no_verify,
+    )
+}
+
+type LockedVersions = BTreeMap<String, BTreeSet<String>>;
+
+fn remaining_update(
+    planned: &Candidate,
+    initial: &LockedVersions,
+    current: &LockedVersions,
+) -> Result<Option<Candidate>> {
+    let versions = current
+        .get(&planned.name)
+        .with_context(|| format!("{} disappeared from Cargo.lock", planned.spec()))?;
+    if versions.contains(&planned.from.to_string()) {
+        return Ok(Some(planned.clone()));
+    }
+
+    // Another update may have moved this crate. Never retarget a sibling
+    // that was already locked alongside the selected version.
+    let mut moved = versions
+        .iter()
+        .filter(|v| {
+            !initial
+                .get(&planned.name)
+                .is_some_and(|old| old.contains(*v))
+        })
+        .filter_map(|v| Version::parse(v).ok())
+        .filter(|v| crate::registry::cargo_compatible(&planned.from, v));
+    let Some(from) = moved.next() else {
+        anyhow::ensure!(
+            versions.contains(&planned.to.to_string()),
+            "could not locate a replacement for {}",
+            planned.spec()
+        );
+        return Ok(None);
+    };
+    anyhow::ensure!(
+        moved.next().is_none(),
+        "ambiguous replacement for {}",
+        planned.spec()
+    );
+    Ok((from < planned.to).then(|| Candidate {
+        from,
+        ..planned.clone()
+    }))
+}
+
+fn apply_validated(
+    runner: &dyn CargoRunner,
+    manifest: &Path,
+    lockfile: PathBuf,
+    validated: &[Candidate],
+    no_verify: bool,
+) -> Result<()> {
     let original = fs::read(&lockfile).context(crate::Failure::Upgrade)?;
     let mut transaction = LockfileTransaction::new(lockfile.clone(), original.clone())
         .context(crate::Failure::Upgrade)?;
 
     let applied = (|| -> Result<Vec<u8>> {
-        for candidate in &validated {
-            apply_update(&runner, &manifest, candidate).with_context(|| {
+        let initial = parse_lockfile_packages(&original);
+        let mut updated = original.clone();
+        for planned in validated {
+            let current = parse_lockfile_packages(&updated);
+            let Some(candidate) = remaining_update(planned, &initial, &current)? else {
+                continue;
+            };
+            apply_update(runner, manifest, &candidate).with_context(|| {
                 format!(
                     "failed to update {} from {} to {}",
                     candidate.name, candidate.from, candidate.to
                 )
             })?;
+            updated = fs::read(&lockfile)
+                .with_context(|| format!("failed to read updated {}", lockfile.display()))?;
         }
-        let updated = fs::read(&lockfile)
-            .with_context(|| format!("failed to read updated {}", lockfile.display()))?;
-        if updated != original && !upgrade_args.no_verify {
+        if updated != original && !no_verify {
             println!("\nVerifying the updated workspace with cargo check...");
-            anyhow::ensure!(runner.check(&manifest)?, "cargo check failed");
+            anyhow::ensure!(runner.check(manifest)?, "cargo check failed");
         }
         Ok(updated)
     })();
@@ -127,7 +193,7 @@ pub async fn run(mut args: Args, upgrade_args: &UpgradeArgs) -> Result<()> {
     for change in &changes {
         println!("  {change}");
     }
-    if upgrade_args.no_verify {
+    if no_verify {
         println!("Verification skipped (--no-verify).");
     } else {
         println!("Workspace verification passed.");
@@ -458,7 +524,7 @@ fn lockfile_changes(before: &[u8], after: &[u8]) -> Vec<String> {
     changes
 }
 
-fn parse_lockfile_packages(bytes: &[u8]) -> BTreeMap<String, BTreeSet<String>> {
+fn parse_lockfile_packages(bytes: &[u8]) -> LockedVersions {
     let text = String::from_utf8_lossy(bytes);
     let mut packages: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     let mut in_package = false;
@@ -527,6 +593,103 @@ mod tests {
             from: Version::new(1, 0, 0),
             to: Version::new(1, 2, 0),
             score: "42.0".into(),
+        }
+    }
+
+    struct MovingRunner {
+        moved: &'static str,
+        fail_second: bool,
+        calls: std::cell::RefCell<Vec<String>>,
+    }
+
+    fn lock_with_demo(version: &str) -> String {
+        format!(
+            r#"[[package]]
+name = "parent"
+version = "1.0.0"
+[[package]]
+name = "demo"
+version = "{version}"
+[[package]]
+name = "demo"
+version = "1.1.5"
+[[package]]
+name = "demo"
+version = "2.0.0"
+"#
+        )
+    }
+
+    impl CargoRunner for MovingRunner {
+        fn update(&self, manifest: &Path, candidate: &Candidate, dry_run: bool) -> Result<Output> {
+            assert!(!dry_run);
+            self.calls.borrow_mut().push(candidate.spec());
+            let version = if candidate.name == "parent" {
+                self.moved
+            } else {
+                anyhow::ensure!(!self.fail_second, "second update failed");
+                "1.2.0"
+            };
+            fs::write(
+                manifest.with_file_name("Cargo.lock"),
+                lock_with_demo(version),
+            )?;
+            Ok(Output {
+                status: std::process::ExitStatus::default(),
+                stdout: vec![],
+                stderr: vec![],
+            })
+        }
+
+        fn check(&self, _: &Path) -> Result<bool> {
+            Ok(true)
+        }
+    }
+
+    #[test]
+    fn follows_only_the_version_moved_by_an_earlier_update() {
+        for (moved, fail_second) in [
+            ("1.2.0", false),
+            ("1.3.0", false),
+            ("1.1.0", false),
+            ("1.1.0", true),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let lock = dir.path().join("Cargo.lock");
+            fs::write(&lock, lock_with_demo("1.0.0")).unwrap();
+            let runner = MovingRunner {
+                moved,
+                fail_second,
+                calls: Default::default(),
+            };
+            let parent = Candidate {
+                name: "parent".into(),
+                ..candidate()
+            };
+            let result = apply_validated(
+                &runner,
+                &dir.path().join("Cargo.toml"),
+                lock.clone(),
+                &[parent, candidate()],
+                false,
+            );
+            let expected = if fail_second {
+                assert!(format!("{:#}", result.unwrap_err()).contains("second update failed"));
+                "1.0.0"
+            } else {
+                result.unwrap();
+                if moved == "1.1.0" {
+                    "1.2.0"
+                } else {
+                    moved
+                }
+            };
+            let mut calls = vec!["parent@1.0.0"];
+            if moved == "1.1.0" {
+                calls.push("demo@1.1.0");
+            }
+            assert_eq!(*runner.calls.borrow(), calls);
+            assert_eq!(fs::read_to_string(&lock).unwrap(), lock_with_demo(expected));
         }
     }
 

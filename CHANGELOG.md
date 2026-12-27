@@ -628,6 +628,9 @@ way to adopt the gate on a project that already has a backlog.
 - Dependabot for `cargo` and `github-actions` dependency updates.
 - Contribution guides, issue/PR templates, CODEOWNERS, and Code of Conduct.
 
-[Unreleased]: https://github.com/debrajrout/cargo-depcheck/compare/v0.3.0...HEAD
 [0.3.0]: https://github.com/debrajrout/cargo-depcheck/releases/tag/v0.3.0
 [0.2.0]: https://github.com/debrajrout/cargo-depcheck/releases/tag/v0.2.0
+[Unreleased]: https://github.com/debrajrout/cargo-depcheck/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/debrajrout/cargo-depcheck/compare/v0.3.1...v0.4.0
+[0.3.1]: https://github.com/debrajrout/cargo-depcheck/compare/v0.3.0...v0.3.1
+

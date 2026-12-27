@@ -445,6 +445,24 @@ fn explain_help_documents_the_path_limit() {
 }
 
 #[test]
+fn explain_rejects_a_zero_path_limit() {
+    depcheck()
+        .args([
+            "depcheck",
+            "explain",
+            "chain-leaf",
+            "--max-paths",
+            "0",
+            "--no-advisories",
+            "--manifest-path",
+            PATH_CHAIN_MANIFEST,
+        ])
+        .assert()
+        .code(2)
+        .stderr(predicate::str::contains("--max-paths"));
+}
+
+#[test]
 fn explain_reports_a_path_dependency_with_its_dependency_path() {
     // The `chain` fixture is all path dependencies, so this stays
     // network-free while still exercising the real path search:
@@ -454,6 +472,8 @@ fn explain_reports_a_path_dependency_with_its_dependency_path() {
             "depcheck",
             "explain",
             "chain-leaf",
+            "--max-paths",
+            "1",
             "--no-advisories",
             "--color",
             "never",

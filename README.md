@@ -147,9 +147,9 @@ Three things it answers that the ranked report can't:
   suppressed by an ignore rule, or excluded as a dev/build dependency is
   stated outright.
 
-Add `--format json` for the same breakdown as data, or `--max-paths N` to see
-more paths. `explain` is a diagnostic: it never fails a build, whatever it
-finds.
+Add `--format json` for the same breakdown as data. Use `--max-paths N` to
+change the default limit of five paths. `N` must be a positive integer.
+`explain` is a diagnostic: it never fails a build based on what it finds.
 
 ## Adopt CI on a project that already has findings
 

@@ -65,7 +65,7 @@ async fn run() -> Result<()> {
                 max_paths,
             } => {
                 resolve_color(args.color);
-                explain::run(&args, &crate_name, max_paths).await
+                explain::run(&args, &crate_name, max_paths.get()).await
             }
             cli::UtilityCommand::Upgrade {
                 compatible,

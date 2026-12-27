@@ -145,7 +145,7 @@ Scores are rounded to one decimal place before the level is set:
 | --- | --- |
 | Above 70 | Critical |
 | 40 to 70 | Warning |
-| Below 40 | OK |
+| Below 40 | Notice, or healthy when the score is 0 |
 
 Two more rules are easy to miss when checking a score by hand:
 

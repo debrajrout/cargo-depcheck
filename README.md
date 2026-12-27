@@ -85,7 +85,7 @@ $report.findings | ForEach-Object { $_.name }
 "Exit code: $exitCode"
 ```
 
-When there are no findings, the `ForEach-Object` line prints nothing and `summary.total` is `0`.
+When there are no findings, the `ForEach-Object` line prints nothing. `summary.total` still counts every dependency in the graph.
 
 ```sh
 cargo depcheck                          # the default report

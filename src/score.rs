@@ -274,12 +274,13 @@ fn maintenance_points(days: i64) -> f64 {
     ((days as f64 / MAINTENANCE_CEILING_DAYS) * MAX_MAINTENANCE).min(MAX_MAINTENANCE)
 }
 
-/// Controls how fast the multiplier saturates: at this many transitive
-/// dependents, the multiplier is exactly at the 1.0-2.0 range's midpoint
-/// (1.5). Chosen so a genuinely foundational crate (tens to low hundreds of
-/// transitive dependents — think `syn` or `serde` in a mid-size project)
-/// lands in the upper half of the range, while a leaf with a handful of
-/// dependents stays close to 1.0.
+/// Controls how fast the multiplier saturates. At this many transitive
+/// dependents (4), the multiplier is about 1.29. It reaches 1.5, the midpoint
+/// of the 1.0 to 2.0 range, at around 54 transitive dependents. Chosen so a
+/// genuinely foundational crate (tens to low hundreds of transitive
+/// dependents, such as `syn` or `serde` in a mid-size project) lands in the
+/// upper half of the range, while a leaf with a handful of dependents stays
+/// close to 1.0.
 const GRAPH_WEIGHT_MIDPOINT: f64 = 4.0;
 
 /// An absolute, saturating function of transitive dependent count: 0 always

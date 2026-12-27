@@ -1,0 +1,52 @@
+---
+const { hero } = Astro.locals.starlightRoute.entry.data;
+// Rows are the top three from running cargo-depcheck 0.4.0 on its own lockfile.
+// The same output is in docs/assets/demo-report.svg.
+const rows = [
+  { name: 'chacha20', version: '0.10.1', score: 55.8, why: 'Yanked from crates.io', dependents: 10 },
+  { name: 'wasi', version: '0.11.1', score: 46.6, why: '3 breaking versions behind', dependents: 25 },
+  { name: 'allocator-api2', version: '0.2.21', score: 44.9, why: '2 breaking versions behind', dependents: 37 },
+];
+---
+<div class="dc-hero">
+  <div class="dc-intro">
+    <h1 id="_top" data-page-title>{hero.title}</h1>
+    <p class="dc-tagline">{hero.tagline}</p>
+    <div class="dc-install">
+      <code>cargo install <span>cargo-depcheck</span> <span>--locked</span></code>
+      <button type="button" data-copy="cargo install cargo-depcheck --locked">Copy</button>
+    </div>
+    <p class="dc-actions">
+      <a class="dc-primary" href="/cargo-depcheck/quickstart/">Run your first check</a>
+      <a href="/cargo-depcheck/report/">How to read a report</a>
+    </p>
+  </div>
+  <figure class="dc-report">
+    <div class="dc-cmd"><span aria-hidden="true">$ </span>cargo depcheck --top 3</div>
+    <ol>
+      {rows.map((r) => (
+        <li>
+          <div class="dc-crate"><strong>{r.name}</strong> <span>{r.version}</span></div>
+          <div class="dc-score">{r.score}</div>
+          <div class="dc-bar" aria-hidden="true"><i style={`width:${r.score}%`}></i></div>
+          <div class="dc-why">{r.why}. {r.dependents} crates rely on it.</div>
+        </li>
+      ))}
+    </ol>
+    <figcaption>cargo-depcheck 0.4.0 run on its own 345 dependencies</figcaption>
+  </figure>
+</div>
+<script>
+  for (const button of document.querySelectorAll<HTMLButtonElement>('[data-copy]')) {
+    button.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(button.dataset.copy!);
+        button.textContent = 'Copied';
+      } catch {
+        button.textContent = 'Press Ctrl+C';
+        getSelection()?.selectAllChildren(button.previousElementSibling!);
+      }
+      setTimeout(() => (button.textContent = 'Copy'), 2000);
+    });
+  }
+</script>

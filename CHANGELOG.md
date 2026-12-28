@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.5.0] - 2026-12-27
+## [0.5.0] - Unreleased
 
 ### Migration
 
@@ -19,7 +19,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Reports and explanations accept Cargo feature flags, target triples and workspace package selection.
 - The documentation site includes search, a CLI reference and troubleshooting guides.
 - Release automation checks the tag, crate contents and checksums of all five target archives.
-
 - JSON schema 5 includes dependency source identity and advisory database age.
 - Security severity and advisory freshness can be enforced independently.
 - Exit codes 4, 5 and 6 distinguish analysis, upgrade and recovery failures.
@@ -30,6 +29,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Closing a pipe early no longer panics while printing a report. Other output errors still fail the command.
+- `explain` rejects a zero path limit and flags that only apply to ranked reports before it starts analysis.
 - Metadata and RustSec matches are restricted to crates.io sources.
 - Missing publication dates remain unknown and receive no age penalty.
 - Registry requests run up to 16 at a time and keep completed results on timeout.

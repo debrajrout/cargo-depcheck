@@ -47,15 +47,15 @@ Each release archive has a matching `.sha256` file. Download both into the same 
 
 ```bash
 # Linux
-sha256sum -c cargo-depcheck-v0.4.0-x86_64-unknown-linux-musl.sha256
+sha256sum -c cargo-depcheck-v0.5.0-x86_64-unknown-linux-musl.sha256
 
 # macOS
-shasum -a 256 -c cargo-depcheck-v0.4.0-aarch64-apple-darwin.sha256
+shasum -a 256 -c cargo-depcheck-v0.5.0-aarch64-apple-darwin.sha256
 ```
 
 ```powershell
 # Windows (PowerShell): prints True when the download matches
-$name = "cargo-depcheck-v0.4.0-x86_64-pc-windows-msvc"
+$name = "cargo-depcheck-v0.5.0-x86_64-pc-windows-msvc"
 $expected = (-split (Get-Content ".\$name.sha256"))[0]
 (Get-FileHash ".\$name.zip" -Algorithm SHA256).Hash -eq $expected
 ```

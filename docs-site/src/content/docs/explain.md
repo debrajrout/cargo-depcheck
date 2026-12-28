@@ -35,4 +35,6 @@ Three things it answers that the ranked report can't:
 cargo depcheck explain wasi --include-dev --include-build --max-paths 10
 ```
 
+Use a positive number for `--max-paths`. The default is five. The flags `--top`, `--baseline` and `--write-baseline` apply to ranked reports. Passing them to `explain` exits with code 2 before analysis.
+
 For automation, use `cargo depcheck explain wasi --format json`. Diagnostic findings do not trigger the report's policy gate.

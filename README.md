@@ -438,6 +438,9 @@ enabled. Use `-F api/tls` to name a member's feature explicitly.
 | `--include-build` | Also check build-script (`build.rs`) dependencies |
 | `--include-dev` | Also check dev-dependencies |
 
+`explain` describes one crate. If you pass `--baseline`, `--write-baseline`
+or `--top`, it exits with code 2 before analyzing dependencies.
+
 Run `cargo depcheck explain --help` and `cargo depcheck upgrade --help` for
 the per-command options. The upgrade command is intentionally local and
 human-focused; the GitHub Action continues to analyze without modifying a

@@ -58,6 +58,7 @@ jiff = { version = "0.2", default-features = false, features = ["std"] }
 # Error handling
 anyhow = "1"
 tempfile = "3"
+same-file = "1"
 sha2 = "0.10"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 

@@ -205,23 +205,31 @@ impl Explanation {
         let risk = &finding.risk;
         let node = &finding.node;
 
-        let security_detail = if !finding.advisories.is_empty() {
-            let ids: Vec<String> = finding
-                .advisories
-                .iter()
-                .map(crate::report::advisory_label)
-                .collect();
-            format!(
-                "{} ({})",
-                crate::plural(ids.len(), "advisory", "advisories"),
-                ids.join(", ")
-            )
-        } else if meta.is_some_and(|m| m.is_yanked(&node.version)) {
-            format!("{} {} is yanked on crates.io", node.name, node.version)
-        } else if db.is_none() {
-            "advisories not checked this run".to_string()
+        let security_detail = if !node.is_registry() {
+            "RustSec and crates.io yank checks do not apply to this source".to_owned()
         } else {
-            "no advisories, not yanked".to_string()
+            let advisory_status = if !finding.advisories.is_empty() {
+                let ids: Vec<String> = finding
+                    .advisories
+                    .iter()
+                    .map(crate::report::advisory_label)
+                    .collect();
+                format!(
+                    "{} ({})",
+                    crate::plural(ids.len(), "advisory", "advisories"),
+                    ids.join(", ")
+                )
+            } else if db.is_some() {
+                "no advisories".to_owned()
+            } else {
+                "advisories not checked this run".to_owned()
+            };
+            let yank_status = match meta {
+                None => "yank status unknown",
+                Some(m) if m.is_yanked(&node.version) => "yanked on crates.io",
+                Some(_) => "not yanked",
+            };
+            format!("{advisory_status}, {yank_status}")
         };
 
         let version_lag_detail = match meta {
@@ -678,6 +686,50 @@ mod tests {
             },
             advisories: Vec::new(),
             baseline_state: BaselineState::NotCompared,
+        }
+    }
+
+    #[test]
+    fn security_details_reflect_each_lookup_in_human_and_json_output() {
+        let now: Timestamp = "2026-08-31T00:00:00Z".parse().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("crates")).unwrap();
+        let db = Database::open(dir.path()).unwrap();
+        let mut item = finding("sample", "1.0.0", 0.0, RiskLevel::Low);
+        let clean = metadata("1.0.0", "1.0.0", 5, now);
+        let mut yanked = clean.clone();
+        yanked.yanked_versions.push(item.node.version.clone());
+
+        let check =
+            |item: &Finding, meta: Option<&Metadata>, db: Option<&Database>, expected: &str| {
+                let explanation = Explanation::build(item, meta, db, now, 40.0, false);
+                let mut human = String::new();
+                explanation.write_human(&mut human);
+                assert!(human.contains(expected), "{human}");
+                assert_eq!(explanation.to_json().components.security.detail, expected);
+            };
+        check(&item, Some(&clean), Some(&db), "no advisories, not yanked");
+        check(&item, None, Some(&db), "no advisories, yank status unknown");
+        check(
+            &item,
+            None,
+            None,
+            "advisories not checked this run, yank status unknown",
+        );
+        check(
+            &item,
+            Some(&yanked),
+            None,
+            "advisories not checked this run, yanked on crates.io",
+        );
+        for source in ["path:local", "git:fork", "registry:other"] {
+            item.node.source = source.to_owned();
+            check(
+                &item,
+                None,
+                Some(&db),
+                "RustSec and crates.io yank checks do not apply to this source",
+            );
         }
     }
 

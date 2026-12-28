@@ -1,0 +1,33 @@
+---
+title: cargo-depcheck documentation
+description: Rank Rust dependencies by advisories, version lag, maintenance and graph impact. Start with Cargo, inspect a finding and adopt a CI policy.
+template: splash
+editUrl: false
+hero:
+  title: Which crate should you fix first?
+  tagline: cargo-depcheck scores every dependency in your Cargo project, puts the riskiest at the top and tells you why it is there.
+---
+import ScoreSum from '../../components/ScoreSum.astro';
+import Steps from '../../components/Steps.astro';
+
+## Every score shows its working
+
+`cargo depcheck explain time` breaks one score into the points behind it, then checks whether an upgrade would help. In this project, the compatible upgrade changes nothing. The newer release line fixes it.
+
+<ScoreSum />
+
+[How scoring works](/cargo-depcheck/scoring/)
+
+## From first report to a CI gate
+
+<Steps />
+
+## Already using another tool?
+
+Keep it. cargo-audit checks for known advisories, cargo-deny enforces licenses and sources, and cargo-outdated lists newer versions. cargo-depcheck decides the order to work in. [Compare them by task](/cargo-depcheck/vs-cargo-audit/).
+
+## Help build it
+
+The [roadmap](https://github.com/users/debrajrout/projects/5) is public, and [good first issues](https://github.com/debrajrout/cargo-depcheck/issues?q=is%3Aopen+label%3A%22good+first+issue%22) say where to start and how to check your work.
+
+[Releases](https://github.com/debrajrout/cargo-depcheck/releases) · [crates.io](https://crates.io/crates/cargo-depcheck) · [Report a problem](https://github.com/debrajrout/cargo-depcheck/issues/new/choose)

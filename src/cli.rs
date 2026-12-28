@@ -1,3 +1,4 @@
+use std::num::NonZeroUsize;
 use std::path::PathBuf;
 
 use clap::{Parser, Subcommand, ValueEnum};
@@ -187,9 +188,9 @@ pub enum UtilityCommand {
         /// Crate name, as it appears in the report
         #[arg(value_name = "CRATE")]
         crate_name: String,
-        /// Maximum dependency paths to print (shortest first)
-        #[arg(long, value_name = "N", default_value_t = 5)]
-        max_paths: usize,
+        /// Maximum dependency paths to print (positive, shortest first)
+        #[arg(long, value_name = "N", default_value = "5")]
+        max_paths: NonZeroUsize,
     },
     /// Update prioritized dependencies within their current compatibility line
     Upgrade {

@@ -5,7 +5,7 @@
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](LICENSE-MIT)
 [![MSRV: 1.91](https://img.shields.io/badge/rustc-1.91%2B-orange.svg)](https://releases.rs/docs/1.91.0/)
 
-[Quick start](https://debrajrout.github.io/cargo-depcheck/quickstart/) · [CLI reference](https://debrajrout.github.io/cargo-depcheck/commands/) · [Releases](https://github.com/debrajrout/cargo-depcheck/releases) · [Support](SUPPORT.md) · [Roadmap](ROADMAP.md)
+[Quick start](https://debrajrout.github.io/cargo-depcheck/quickstart/) · [CLI reference](https://debrajrout.github.io/cargo-depcheck/commands/) · [Releases](https://github.com/debrajrout/cargo-depcheck/releases) · [Support](SUPPORT.md) · [Roadmap](ROADMAP.md) · [FAQ](FAQ.md)
 
 **Your dependency tree has 300 crates. You have time for three.**
 
@@ -20,7 +20,7 @@ this old?”. `cargo depcheck` answers the follow-up question:
 
 **Want to contribute?** [Try a three-crate example](https://github.com/debrajrout/cargo-depcheck/wiki/Try-cargo-depcheck) · [Find an unassigned first issue](https://github.com/debrajrout/cargo-depcheck/issues?q=is%3Aissue+is%3Aopen+no%3Aassignee+label%3A%22good%20first%20issue%22) · [Contributor wiki](https://github.com/debrajrout/cargo-depcheck/wiki)
 
-<img src="https://raw.githubusercontent.com/debrajrout/cargo-depcheck/main/docs/assets/demo-report.svg" alt="cargo depcheck ranking the three highest-scoring dependencies in its own dependency graph" width="820">
+<img src="https://raw.githubusercontent.com/debrajrout/cargo-depcheck/main/docs/assets/demo-report.svg" alt="cargo-depcheck ranking the three highest-scoring dependencies in its own dependency graph" width="820">
 
 **[Documentation](https://debrajrout.github.io/cargo-depcheck/)** ·
 [How scoring works](https://debrajrout.github.io/cargo-depcheck/scoring.html) ·
@@ -40,6 +40,27 @@ If you use [cargo-binstall](https://github.com/cargo-bins/cargo-binstall), `carg
 
 The first run downloads registry metadata and the RustSec advisory database.
 Later runs reuse Cargo's caches.
+
+### Verify a prebuilt download
+
+Each release archive has a matching `.sha256` file. Download both into the same folder and check the archive before extracting it. Both files come from the same release, so this catches a damaged or incomplete download but does not prove who built it.
+
+```bash
+# Linux
+sha256sum -c cargo-depcheck-v0.4.0-x86_64-unknown-linux-musl.sha256
+
+# macOS
+shasum -a 256 -c cargo-depcheck-v0.4.0-aarch64-apple-darwin.sha256
+```
+
+```powershell
+# Windows (PowerShell): prints True when the download matches
+$name = "cargo-depcheck-v0.4.0-x86_64-pc-windows-msvc"
+$expected = (-split (Get-Content ".\$name.sha256"))[0]
+(Get-FileHash ".\$name.zip" -Algorithm SHA256).Hash -eq $expected
+```
+
+Only extract the archive if the check reports `OK` (or the command prints `True`). If it does not, delete the download and fetch it again from the release page — do not run the binary.
 
 ## Reading the report
 
@@ -99,6 +120,21 @@ score below WARN, `healthy` means a checked score of zero, `unknown` means
 registry metadata was unavailable, and path/git dependencies are
 `not_applicable`.
 
+### Read a JSON report in PowerShell
+
+On Windows, pipe the JSON report into `ConvertFrom-Json` instead of installing `jq`. Save `$LASTEXITCODE` straight after the native command, before anything else can overwrite it:
+
+```powershell
+$json = cargo depcheck --json | Out-String
+$exitCode = $LASTEXITCODE
+$report = $json | ConvertFrom-Json
+$report.summary.total
+$report.findings | ForEach-Object { $_.name }
+"Exit code: $exitCode"
+```
+
+When there are no findings, the `ForEach-Object` line prints nothing. `summary.total` still counts every dependency in the graph.
+
 ## Why did this crate score that?
 
 `explain` shows the whole derivation — each signal against its cap with the
@@ -126,9 +162,9 @@ Three things it answers that the ranked report can't:
   suppressed by an ignore rule, or excluded as a dev/build dependency is
   stated outright.
 
-Add `--format json` for the same breakdown as data, or `--max-paths N` to see
-more paths. `explain` is a diagnostic: it never fails a build, whatever it
-finds.
+Add `--format json` for the same breakdown as data. Use `--max-paths N` to
+change the default limit of five paths. `N` must be a positive integer.
+`explain` is a diagnostic: it never fails a build based on what it finds.
 
 ## Adopt CI on a project that already has findings
 
@@ -401,6 +437,9 @@ enabled. Use `-F api/tls` to name a member's feature explicitly.
 | `--allow-incomplete` | Exit 0 even if some crates couldn't be checked |
 | `--include-build` | Also check build-script (`build.rs`) dependencies |
 | `--include-dev` | Also check dev-dependencies |
+
+`explain` describes one crate. If you pass `--baseline`, `--write-baseline`
+or `--top`, it exits with code 2 before analyzing dependencies.
 
 Run `cargo depcheck explain --help` and `cargo depcheck upgrade --help` for
 the per-command options. The upgrade command is intentionally local and

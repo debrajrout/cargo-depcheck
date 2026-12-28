@@ -65,7 +65,7 @@ async fn run() -> Result<()> {
                 max_paths,
             } => {
                 resolve_color(args.color);
-                explain::run(&args, &crate_name, max_paths).await
+                explain::run(&args, &crate_name, max_paths.get()).await
             }
             cli::UtilityCommand::Upgrade {
                 compatible,
@@ -181,26 +181,23 @@ async fn run() -> Result<()> {
 
     match format {
         cli::OutputFormat::Json => {
-            println!(
-                "{}",
+            write_report(&format!(
+                "{}\n",
                 report::render_json(&json_report(&analysis.visible_findings))?
-            );
+            ))?;
         }
         cli::OutputFormat::Markdown => {
             let project = analysis.metadata.root_package().map(|p| p.name.to_string());
-            print!(
-                "{}",
-                markdown::render(&markdown::MarkdownReport {
-                    findings: &analysis.visible_findings,
-                    meta_map: &analysis.meta_map,
-                    now,
-                    summary: &analysis.summary,
-                    threshold: analysis.threshold,
-                    duplicates: &analysis.duplicates,
-                    project: project.as_deref(),
-                    baseline: baseline_line.clone(),
-                })
-            );
+            write_report(&markdown::render(&markdown::MarkdownReport {
+                findings: &analysis.visible_findings,
+                meta_map: &analysis.meta_map,
+                now,
+                summary: &analysis.summary,
+                threshold: analysis.threshold,
+                duplicates: &analysis.duplicates,
+                project: project.as_deref(),
+                baseline: baseline_line.clone(),
+            }))?;
         }
         cli::OutputFormat::Sarif => {
             let lockfile_path = analysis.workspace_root.join("Cargo.lock");
@@ -210,7 +207,7 @@ async fn run() -> Result<()> {
                 now,
                 &lockfile_path,
             );
-            println!("{}", sarif::render(&sarif_log)?);
+            write_report(&format!("{}\n", sarif::render(&sarif_log)?))?;
         }
         cli::OutputFormat::Human => {
             if let Some(line) = &baseline_line {
@@ -224,7 +221,7 @@ async fn run() -> Result<()> {
                 args.quiet,
                 analysis.threshold,
                 &analysis.duplicates,
-            )
+            )?;
         }
     }
 
@@ -321,10 +318,35 @@ pub(crate) fn status_print(machine_readable: bool, quiet: bool, message: impl st
     if quiet {
         return;
     }
+    // Progress is best-effort: a reader that closed the pipe early (or any
+    // other write failure) must not take the scan down with it, and
+    // `println!` would panic on exactly that.
+    use std::io::Write as _;
     if machine_readable {
-        eprintln!("{message}");
+        let _ = writeln!(std::io::stderr().lock(), "{message}");
     } else {
-        println!("{message}");
+        let _ = writeln!(std::io::stdout().lock(), "{message}");
+    }
+}
+
+/// Writes a finished report to stdout.
+///
+/// A closed pipe — `| head`, a pager quit early — ends the output quietly:
+/// the reader got what it asked for, so this is not an error, and the exit
+/// code still comes from the scan and `--fail-on`. Any other write failure
+/// (a full disk, say) is a real error and is reported as one.
+pub(crate) fn write_report(text: &str) -> Result<()> {
+    write_report_to(&mut std::io::stdout().lock(), text)
+}
+
+fn write_report_to(writer: &mut impl std::io::Write, text: &str) -> Result<()> {
+    match writer
+        .write_all(text.as_bytes())
+        .and_then(|()| writer.flush())
+    {
+        Ok(()) => Ok(()),
+        Err(err) if err.kind() == std::io::ErrorKind::BrokenPipe => Ok(()),
+        Err(err) => Err(err).context("failed to write the report"),
     }
 }
 
@@ -395,6 +417,38 @@ fn run_utility_command(utility: cli::UtilityCommand) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct FailingWriter(std::io::ErrorKind);
+
+    impl std::io::Write for FailingWriter {
+        fn write(&mut self, _buf: &[u8]) -> std::io::Result<usize> {
+            Err(std::io::Error::from(self.0))
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn broken_pipe_ends_the_report_quietly() {
+        let mut writer = FailingWriter(std::io::ErrorKind::BrokenPipe);
+        assert!(write_report_to(&mut writer, "report\n").is_ok());
+    }
+
+    #[test]
+    fn other_write_errors_are_still_errors() {
+        let mut writer = FailingWriter(std::io::ErrorKind::StorageFull);
+        let err = write_report_to(&mut writer, "report\n").unwrap_err();
+        assert!(format!("{err:#}").contains("failed to write the report"));
+    }
+
+    #[test]
+    fn report_is_written_in_full() {
+        let mut writer = Vec::new();
+        write_report_to(&mut writer, "report\n").unwrap();
+        assert_eq!(writer, b"report\n");
+    }
 
     #[test]
     fn clean_run_exits_zero() {

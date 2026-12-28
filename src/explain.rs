@@ -44,6 +44,18 @@ pub async fn run(args: &Args, crate_name: &str, max_paths: usize) -> Result<()> 
         );
         std::process::exit(2);
     }
+    // A single-crate explanation has no ranked list to compare or limit.
+    // Allow --fail-on because CI jobs can set CARGO_DEPCHECK_FAIL_ON globally.
+    for (provided, flag) in [
+        (args.baseline.is_some(), "--baseline"),
+        (args.write_baseline.is_some(), "--write-baseline"),
+        (args.top.is_some(), "--top"),
+    ] {
+        if provided {
+            eprintln!("error: {flag} cannot be used with explain");
+            std::process::exit(2);
+        }
+    }
     let machine_readable = format.is_machine_readable();
     let now = Timestamp::now();
     let analysis = analyze::run(args, machine_readable, now).await?;
@@ -102,7 +114,7 @@ pub async fn run(args: &Args, crate_name: &str, max_paths: usize) -> Result<()> 
                     .map(|path| json_path(path.as_slice()))
                     .collect(),
             };
-            println!("{}", serde_json::to_string_pretty(&payload)?);
+            crate::write_report(&format!("{}\n", serde_json::to_string_pretty(&payload)?))?;
         }
         // Markdown shares the human layout: the derivation is a short list of
         // labelled numbers, which reads correctly as an indented code block
@@ -116,7 +128,7 @@ pub async fn run(args: &Args, crate_name: &str, max_paths: usize) -> Result<()> 
                 explanation.write_human(&mut out);
             }
             write_paths(&mut out, crate_name, &paths, max_paths);
-            print!("{out}");
+            crate::write_report(&out)?;
         }
         OutputFormat::Sarif => unreachable!("rejected above"),
     }

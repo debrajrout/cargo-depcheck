@@ -436,12 +436,74 @@ fn explain_rejects_sarif_which_describes_a_project_not_a_crate() {
 }
 
 #[test]
+fn explain_rejects_report_flags_before_analysis() {
+    // Without a manifest, starting analysis would fail with a cargo metadata error.
+    let dir = tempfile::tempdir().unwrap();
+    for (flag, value) in [
+        ("--baseline", "baseline.json"),
+        ("--write-baseline", "baseline.json"),
+        ("--top", "1"),
+    ] {
+        depcheck()
+            .current_dir(dir.path())
+            .args(["depcheck", "explain", "serde", "--no-advisories"])
+            .args(["--manifest-path", "Cargo.toml", flag, value])
+            .assert()
+            .code(2)
+            .stdout("")
+            .stderr(predicate::str::contains(format!(
+                "error: {flag} cannot be used with explain"
+            )));
+    }
+    assert!(!dir.path().join("baseline.json").exists());
+}
+
+#[test]
+fn explain_uses_the_threshold_and_accepts_a_ci_failure_policy() {
+    depcheck()
+        .env("CARGO_DEPCHECK_FAIL_ON", "warn")
+        .args([
+            "depcheck",
+            "explain",
+            "chain-leaf",
+            "--threshold",
+            "75",
+            "--no-advisories",
+            "--manifest-path",
+            PATH_CHAIN_MANIFEST,
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains(
+            "below your display threshold of 75",
+        ));
+}
+
+#[test]
 fn explain_help_documents_the_path_limit() {
     depcheck()
         .args(["depcheck", "explain", "--help"])
         .assert()
         .success()
         .stdout(predicate::str::contains("--max-paths"));
+}
+
+#[test]
+fn explain_rejects_a_zero_path_limit() {
+    depcheck()
+        .args([
+            "depcheck",
+            "explain",
+            "chain-leaf",
+            "--max-paths",
+            "0",
+            "--no-advisories",
+            "--manifest-path",
+            PATH_CHAIN_MANIFEST,
+        ])
+        .assert()
+        .code(2)
+        .stderr(predicate::str::contains("--max-paths"));
 }
 
 #[test]
@@ -454,6 +516,8 @@ fn explain_reports_a_path_dependency_with_its_dependency_path() {
             "depcheck",
             "explain",
             "chain-leaf",
+            "--max-paths",
+            "1",
             "--no-advisories",
             "--color",
             "never",

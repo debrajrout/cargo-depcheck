@@ -20,7 +20,7 @@ this old?”. `cargo depcheck` answers the follow-up question:
 
 **Want to contribute?** [Try a three-crate example](https://github.com/debrajrout/cargo-depcheck/wiki/Try-cargo-depcheck) · [Find an unassigned first issue](https://github.com/debrajrout/cargo-depcheck/issues?q=is%3Aissue+is%3Aopen+no%3Aassignee+label%3A%22good%20first%20issue%22) · [Contributor wiki](https://github.com/debrajrout/cargo-depcheck/wiki)
 
-<img src="https://raw.githubusercontent.com/debrajrout/cargo-depcheck/main/docs/assets/demo-report.svg" alt="cargo depcheck ranking the three highest-scoring dependencies in its own dependency graph" width="820">
+<img src="https://raw.githubusercontent.com/debrajrout/cargo-depcheck/main/docs/assets/demo-report.svg" alt="cargo-depcheck ranking the three highest-scoring dependencies in its own dependency graph" width="820">
 
 **[Documentation](https://debrajrout.github.io/cargo-depcheck/)** ·
 [How scoring works](https://debrajrout.github.io/cargo-depcheck/scoring.html) ·

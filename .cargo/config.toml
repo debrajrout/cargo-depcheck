@@ -1,0 +1,3 @@
+[resolver]
+# Prefer versions compatible with the package's declared Rust toolchain on updates.
+incompatible-rust-versions = "fallback"

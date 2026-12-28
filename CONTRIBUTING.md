@@ -197,6 +197,10 @@ for documentation checks and [governance](GOVERNANCE.md) for review expectations
 src/
 ├── main.rs         Command dispatch and report rendering
 ├── analyze.rs      Shared graph → metadata → advisory → scoring pipeline
+├── baseline.rs     Saved baseline of known findings for later comparison
+├── config.rs       Project configuration from Cargo.toml metadata
+├── explain.rs      How one crate got its score, and what brings it in
+├── markdown.rs     Markdown report output
 ├── cli.rs          Clap arguments + cargo plugin wrapper
 ├── graph.rs        cargo metadata, BFS, DependencyNode (unit tests here, against tests/fixtures/)
 ├── registry.rs     Sparse-index client and compatible-version selection
@@ -204,6 +208,7 @@ src/
 ├── score.rs        RiskScore formula (unit tests here)
 ├── report.rs       Terminal boxes + JSON output (unit + snapshot tests here)
 ├── sarif.rs        SARIF 2.1.0 rendering
+├── storage.rs      Atomic file replacement and exclusive backup creation
 └── upgrade.rs      Transactional compatible Cargo.lock updates and rollback
 
 tests/
@@ -211,11 +216,12 @@ tests/
 └── fixtures/       Local workspaces and registry examples requiring a cache warm-up
 ```
 
-**Pipeline:**
-
+**Pipeline:** ([code tour](https://github.com/debrajrout/cargo-depcheck/wiki/Code-tour))
 ```
 graph → registry + advisories → score → report
-                                    ↘ compatible lockfile upgrade → verify/rollback
+                                      ↘ explain (one crate)
+                                      ↘ baseline comparison
+                 ↘ compatible lockfile upgrade → verify/rollback
 ```
 
 Read [README.md](README.md) for user-facing behavior and scoring tables.

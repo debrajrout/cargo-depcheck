@@ -5,7 +5,7 @@
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](LICENSE-MIT)
 [![MSRV: 1.91](https://img.shields.io/badge/rustc-1.91%2B-orange.svg)](https://releases.rs/docs/1.91.0/)
 
-[Quick start](https://debrajrout.github.io/cargo-depcheck/quickstart/) · [CLI reference](https://debrajrout.github.io/cargo-depcheck/commands/) · [Releases](https://github.com/debrajrout/cargo-depcheck/releases) · [Support](SUPPORT.md) · [Roadmap](ROADMAP.md)
+[Quick start](https://debrajrout.github.io/cargo-depcheck/quickstart/) · [CLI reference](https://debrajrout.github.io/cargo-depcheck/commands/) · [Releases](https://github.com/debrajrout/cargo-depcheck/releases) · [Support](SUPPORT.md) · [Roadmap](ROADMAP.md) · [FAQ](FAQ.md)
 
 **Your dependency tree has 300 crates. You have time for three.**
 

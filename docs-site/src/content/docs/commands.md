@@ -9,6 +9,7 @@ Run `cargo depcheck --help` for the version installed on your machine.
 
 | Flag | What it does |
 |------|--------------|
+| `-p NAME`, `--package NAME` | Start at a workspace member. Repeat to select more members. |
 | `--threshold N` | Display crates scoring ≥ N (default: 40); does not weaken `--fail-on` |
 | `--top N` | Display only the N highest-scoring crates; does not weaken `--fail-on` |
 | `--ignore CRATE` | Skip a crate — repeat for multiple |
@@ -32,6 +33,13 @@ Run `cargo depcheck explain --help` and `cargo depcheck upgrade --help` for
 the per-command options. The upgrade command is intentionally local and
 human-focused; the GitHub Action continues to analyze without modifying a
 checkout.
+
+## Workspace selection
+
+Cargo resolves features across the workspace before depcheck selects packages.
+For example, if only `admin` enables logging on a library shared with `client`,
+`cargo depcheck -p client` can still list the logging dependency. Compare with
+`cargo tree -p client` to check the selected build. See [issue #209](https://github.com/debrajrout/cargo-depcheck/issues/209).
 
 ## JSON reports
 

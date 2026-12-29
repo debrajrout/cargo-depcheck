@@ -1,17 +1,17 @@
 ---
 title: Run your first check
-description: Install cargo-depcheck 0.4.0 and inspect the highest-ranked dependencies in a Rust project.
+description: Install cargo-depcheck 0.5.0 and inspect the highest-ranked dependencies in a Rust project.
 ---
 
 Use Rust 1.91 or newer to install the CLI from crates.io. Check your toolchain first.
 
 ```sh
 rustc --version
-cargo install cargo-depcheck --version 0.4.0 --locked
+cargo install cargo-depcheck --version 0.5.0 --locked
 cargo depcheck --version
 ```
 
-You can also download a [prebuilt release](https://github.com/debrajrout/cargo-depcheck/releases/tag/v0.4.0). Extract the executable into a directory on your PATH.
+You can also download a [prebuilt release](https://github.com/debrajrout/cargo-depcheck/releases/tag/v0.5.0). Extract the executable into a directory on your PATH.
 
 ## Check a project
 

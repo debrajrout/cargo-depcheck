@@ -26,4 +26,4 @@ untouched dependency as new on the next run.
 
 ## Refresh the baseline
 
-Generate it with the same threshold and dependency kinds used in CI. For v0.4.0, keep the threshold at 40 or lower to include warnings. Avoid `--top` and review the diff before committing. If the scan reports incomplete data, discard that new baseline and retry after restoring access to both data sources.
+Use the same dependency kinds and workspace selection as CI. Saved baselines retain warnings and critical findings hidden by the display threshold. Incomplete scans refuse to overwrite the baseline. Restore access to the missing data and retry before committing the diff.

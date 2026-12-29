@@ -55,8 +55,8 @@ macOS in parallel. All three must pass before GitHub creates the draft release.
 Archive builds run later and cover all five distribution targets.
 
 If a job is queued, leave the run in place. If GitHub reports that a hosted
-runner could not acquire the job, open **Actions ? Release**, select the run
-for the tag and verify its commit. Choose **Re-run jobs ? Re-run failed jobs**
+runner could not acquire the job, open **Actions > Release**, select the run
+for the tag and verify its commit. Choose **Re-run jobs > Re-run failed jobs**
 when available. If the run was cancelled and no draft exists, rerun all jobs
 on that same tag. Confirm all three test jobs pass before proceeding.
 For an actual test failure, investigate the log before retrying. Never move

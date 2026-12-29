@@ -13,12 +13,13 @@ cargo depcheck --fail-on critical
 
 | Exit code | Meaning |
 |-----------|---------|
-| `0` | Clean, or nothing reached your `--fail-on` level |
-| `1` | Something at or above `--fail-on` was found |
+| `0` | The scan passed the configured policies |
+| `1` | A health or security policy failed |
 | `2` | Usage error (bad flag, bad config) |
-| `3` | Registry or advisory data was incomplete (`--allow-incomplete` to allow) |
-
-In v0.4.0 some operational errors also exit with code 1. Read stderr to distinguish a failed analysis from a policy violation.
+| `3` | Incomplete data or unmet advisory freshness requirement |
+| `4` | Analysis, Cargo metadata, or report I/O failed |
+| `5` | Upgrade or verification failed |
+| `6` | An existing backup or failed rollback requires recovery |
 
 ## GitHub Actions
 
@@ -36,7 +37,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: debrajrout/cargo-depcheck@v1
         with:
-          version: v0.4.0
+          version: v0.5.0
           fail-on: critical
 ```
 
@@ -54,8 +55,8 @@ as step outputs:
 
 ## SARIF and comments
 
-For SARIF uploads, give the job `security-events: write` alongside `contents: read` and set `sarif: true` on the action. The v0.4.0 report uses a health score that should not be interpreted as CVSS.
+For SARIF uploads, give the job `security-events: write` alongside `contents: read` and set `sarif: true` on the action. Vulnerability rules use CVSS scores where available.
 
 To update a pull request comment, add `pull-requests: write` and set `comment: true`. Forks may have read-only permissions. Use a separate `comment-key` for each report in a matrix.
 
-See the [Action inputs and outputs](https://github.com/debrajrout/cargo-depcheck/blob/v0.4.0/action.yml).
+See the [Action inputs and outputs](https://github.com/debrajrout/cargo-depcheck/blob/v0.5.0/action.yml).

@@ -7,13 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-29
+
+### Migration
+
+- CI scripts should reserve exit code 1 for policy failures and handle operational errors with codes 4 through 6.
+- Update JSON consumers to accept schema 5. Older baseline entries without a source are treated as crates.io dependencies.
+
 ### Added
 
 - Reports and explanations accept Cargo feature flags, target triples and workspace package selection.
 - The documentation site includes search, a CLI reference and troubleshooting guides.
 - Release automation checks the tag, crate contents and checksums of all five target archives.
-
 - JSON schema 5 includes dependency source identity and advisory database age.
+- Ignored crates in JSON now include an expiry date or `null`. Repeating a configured ignore on the CLI preserves its reason and expiry.
 - Security severity and advisory freshness can be enforced independently.
 - Exit codes 4, 5 and 6 distinguish analysis, upgrade and recovery failures.
 - The GitHub Action accepts `version: local`, which skips the release download
@@ -23,12 +30,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Baseline output cannot replace a Cargo manifest, lockfile, recovery backup or the input baseline.
+- Compatible upgrades follow a dependency moved by an earlier update instead of retrying the old version.
+- `explain` distinguishes skipped advisory checks, unknown yank status and sources where neither check applies.
+- Closing a pipe early no longer panics while printing a report. Other output errors still fail the command.
+- `explain` rejects a zero path limit and flags that only apply to ranked reports before it starts analysis.
 - Metadata and RustSec matches are restricted to crates.io sources.
 - Missing publication dates remain unknown and receive no age penalty.
 - Registry requests run up to 16 at a time and keep completed results on timeout.
 - SARIF reports use relative paths and put CVSS scores on vulnerability rules.
 - The Action checks downloaded release digests and binary versions.
-
 - Upgrade analysis requires a current lockfile, including during dry runs.
   Upgrades create an exclusive backup and retain it if rollback fails.
 - Frozen mode uses local caches for both registry and RustSec data.
@@ -628,6 +639,9 @@ way to adopt the gate on a project that already has a backlog.
 - Dependabot for `cargo` and `github-actions` dependency updates.
 - Contribution guides, issue/PR templates, CODEOWNERS, and Code of Conduct.
 
-[Unreleased]: https://github.com/debrajrout/cargo-depcheck/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/debrajrout/cargo-depcheck/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/debrajrout/cargo-depcheck/compare/v0.4.0...v0.5.0
+[0.4.0]: https://github.com/debrajrout/cargo-depcheck/compare/v0.3.1...v0.4.0
+[0.3.1]: https://github.com/debrajrout/cargo-depcheck/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/debrajrout/cargo-depcheck/releases/tag/v0.3.0
 [0.2.0]: https://github.com/debrajrout/cargo-depcheck/releases/tag/v0.2.0

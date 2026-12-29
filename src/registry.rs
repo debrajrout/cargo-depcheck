@@ -82,7 +82,7 @@ impl Metadata {
     }
 }
 
-fn cargo_compatible(have: &Version, candidate: &Version) -> bool {
+pub(crate) fn cargo_compatible(have: &Version, candidate: &Version) -> bool {
     if candidate <= have {
         return false;
     }

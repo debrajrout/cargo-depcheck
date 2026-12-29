@@ -77,10 +77,8 @@ pub struct JsonReport {
     /// bloat at minimum, and a real security gap when the older copy is the
     /// vulnerable one and only the newer one gets patched.
     pub duplicates: Vec<JsonDuplicate>,
-    /// Crates suppressed via `--ignore` or `[package.metadata.depcheck]`'s
-    /// `ignore` list — surfaced here since an ignored crate never appears
-    /// as a finding, so this is the only place a config-file ignore's
-    /// `reason` (if any) is visible at all.
+    /// Active ignore rules from `--ignore` or the Cargo manifest, with
+    /// configuration metadata when available.
     pub ignored: Vec<JsonIgnored>,
 }
 
@@ -97,10 +95,12 @@ pub struct JsonDuplicate {
     pub versions: Vec<String>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Clone)]
 pub struct JsonIgnored {
     pub name: String,
     pub reason: Option<String>,
+    /// The configured expiry in `YYYY-MM-DD` format.
+    pub expires: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -309,7 +309,7 @@ pub fn summarize(
 pub struct JsonExtras<'a> {
     pub unchecked: &'a [String],
     pub duplicates: Vec<JsonDuplicate>,
-    pub ignored: Vec<(String, Option<String>)>,
+    pub ignored: Vec<JsonIgnored>,
     pub project: JsonProject,
     pub advisory_db_commit: Option<String>,
     pub advisory_db_age_seconds: Option<u64>,
@@ -349,11 +349,7 @@ pub fn to_json(
             .map(|finding| json_finding(finding, meta_map, now))
             .collect(),
         duplicates: extras.duplicates,
-        ignored: extras
-            .ignored
-            .into_iter()
-            .map(|(name, reason)| JsonIgnored { name, reason })
-            .collect(),
+        ignored: extras.ignored,
     }
 }
 

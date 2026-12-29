@@ -21,7 +21,7 @@ pub struct Analysis {
     pub db: Option<Database>,
     pub summary: report::ReportSummary,
     pub duplicates: Vec<report::JsonDuplicate>,
-    pub ignored_with_reason: Vec<(String, Option<String>)>,
+    pub ignored: Vec<report::JsonIgnored>,
     pub visible_findings: Vec<report::Finding>,
     /// Every analyzed dependency, highest score first, *including* the ones
     /// suppressed by an ignore rule and the ones below the threshold. The
@@ -114,9 +114,9 @@ pub async fn run(args: &Args, machine_readable: bool, now: Timestamp) -> Result<
         eprintln!("error: security policy requires advisory checks");
         std::process::exit(2);
     }
-    let mut ignore: HashSet<String> = args.ignore.iter().cloned().collect();
-    let mut ignored_with_reason: Vec<(String, Option<String>)> =
-        ignore.iter().map(|name| (name.clone(), None)).collect();
+    let mut ignore = HashSet::new();
+    let mut ignored = Vec::new();
+    // Record active config rules first so a CLI flag cannot discard their metadata.
     for entry in &config.ignores {
         if entry.is_expired {
             status_print(
@@ -131,11 +131,24 @@ pub async fn run(args: &Args, machine_readable: bool, now: Timestamp) -> Result<
             );
             continue;
         }
-        ignore.insert(entry.crate_name.clone());
-        ignored_with_reason.push((entry.crate_name.clone(), entry.reason.clone()));
+        if ignore.insert(entry.crate_name.clone()) {
+            ignored.push(report::JsonIgnored {
+                name: entry.crate_name.clone(),
+                reason: entry.reason.clone(),
+                expires: entry.expires.map(|date| date.to_string()),
+            });
+        }
     }
-    ignored_with_reason.sort_by(|a, b| a.0.cmp(&b.0));
-    ignored_with_reason.dedup_by(|a, b| a.0 == b.0);
+    for name in &args.ignore {
+        if ignore.insert(name.clone()) {
+            ignored.push(report::JsonIgnored {
+                name: name.clone(),
+                reason: None,
+                expires: None,
+            });
+        }
+    }
+    ignored.sort_unstable_by(|a, b| a.name.cmp(&b.name));
 
     let direct = nodes.iter().filter(|n| n.is_direct).count();
     let total_dependencies = nodes.len();
@@ -310,7 +323,7 @@ pub async fn run(args: &Args, machine_readable: bool, now: Timestamp) -> Result<
         db,
         summary,
         duplicates,
-        ignored_with_reason,
+        ignored,
         visible_findings,
         all_findings,
         ignored_names: ignore,

@@ -855,6 +855,34 @@ fn path_dependencies_are_not_applicable_not_unknown() {
 }
 
 #[test]
+fn repeated_ignore_counts_once() {
+    let assert = depcheck()
+        .args([
+            "depcheck",
+            "--manifest-path",
+            PATH_CHAIN_MANIFEST,
+            "--no-advisories",
+            "--threshold",
+            "0",
+            "--json",
+            "--ignore",
+            "chain-mid",
+            "--ignore",
+            "chain-mid",
+        ])
+        .assert()
+        .success();
+    let report: serde_json::Value =
+        serde_json::from_slice(&assert.get_output().stdout).expect("valid JSON report");
+
+    assert_eq!(report["summary"]["total"], 2);
+    assert_eq!(report["summary"]["ignored"], 1);
+    let findings = report["findings"].as_array().expect("findings array");
+    assert_eq!(findings.len(), 1);
+    assert_eq!(findings[0]["name"], "chain-leaf");
+}
+
+#[test]
 fn flag_overrides_env_which_overrides_cargo_toml_threshold() {
     let root = copy_no_deps_fixture();
     let manifest = root.join("Cargo.toml");

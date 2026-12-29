@@ -131,6 +131,29 @@ fn subcommand_help_does_not_leak_internal_comment() {
 }
 
 #[test]
+fn exit_codes_only_appear_in_long_help() {
+    let output = depcheck().args(["depcheck", "--help"]).output().unwrap();
+    assert!(output.status.success());
+    let help = String::from_utf8(output.stdout).unwrap();
+    let (_, codes) = help.split_once("Exit codes:").expect("exit code section");
+    for code in 0..=6 {
+        let prefix = format!("{code} ");
+        let line = codes
+            .lines()
+            .find(|line| line.trim_start().starts_with(&prefix))
+            .unwrap_or_else(|| panic!("missing exit code {code}"));
+        if code >= 5 {
+            assert!(line.contains("upgrade only"));
+        }
+    }
+    depcheck()
+        .args(["depcheck", "-h"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Exit codes:").not());
+}
+
+#[test]
 fn quiet_prints_at_most_two_lines() {
     let assert = depcheck()
         .args([

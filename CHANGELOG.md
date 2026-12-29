@@ -26,6 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Metadata and RustSec matches are restricted to crates.io sources.
 - Missing publication dates remain unknown and receive no age penalty.
 - Registry requests run up to 16 at a time and keep completed results on timeout.
+- A registry lookup answered with 429 or a 5xx status is tried up to two more times before the crate is
+  marked unknown.
 - SARIF reports use relative paths and put CVSS scores on vulnerability rules.
 - The Action checks downloaded release digests and binary versions.
 

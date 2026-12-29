@@ -78,7 +78,7 @@ pub async fn run(args: &Args, machine_readable: bool, now: Timestamp) -> Result<
         features: &args.features,
         all_features: args.all_features,
         no_default_features: args.no_default_features,
-        target: args.target.as_deref(),
+        targets: &args.target,
         packages: &args.packages,
     };
     let kind_options = graph::KindOptions {

@@ -208,7 +208,7 @@ fn validate_flags(args: &Args, upgrade_args: &UpgradeArgs) {
         Some("--all-features")
     } else if args.no_default_features {
         Some("--no-default-features")
-    } else if args.target.is_some() {
+    } else if !args.target.is_empty() {
         Some("--target")
     } else if !args.packages.is_empty() {
         Some("--package")

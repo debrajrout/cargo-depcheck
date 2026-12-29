@@ -106,7 +106,7 @@ pub struct LoadOptions<'a> {
     pub features: &'a [String],
     pub all_features: bool,
     pub no_default_features: bool,
-    pub target: Option<&'a str>,
+    pub targets: &'a [String],
     pub offline: bool,
     pub locked: bool,
     pub frozen: bool,
@@ -355,7 +355,7 @@ pub fn load(
     if options.no_default_features {
         extra.push("--no-default-features".into());
     }
-    if let Some(target) = options.target {
+    for target in options.targets {
         extra.push(format!("--filter-platform={target}"));
     }
     if options.frozen {

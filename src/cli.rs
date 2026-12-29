@@ -50,9 +50,9 @@ pub struct Args {
     #[arg(long, global = true)]
     pub no_default_features: bool,
 
-    /// Limit the resolved dependency graph to a Cargo target triple
+    /// Limit the resolved dependency graph to a Cargo target triple (repeatable)
     #[arg(long, value_name = "TRIPLE", global = true)]
-    pub target: Option<String>,
+    pub target: Vec<String>,
 
     /// Start analysis at this workspace member (repeatable, exact name)
     #[arg(short = 'p', long = "package", value_name = "NAME", global = true)]

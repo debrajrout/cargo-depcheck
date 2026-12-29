@@ -454,6 +454,105 @@ fn a_missing_baseline_file_explains_how_to_create_one() {
 }
 
 #[test]
+fn baseline_protects_workspace_files_before_cargo_runs() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fs::create_dir(root.join("member")).unwrap();
+    fs::write(root.join("Cargo.toml"), "[workspace]\nmembers=['member']\n").unwrap();
+    fs::write(
+        root.join("member/Cargo.toml"),
+        "[package]\nname='member'\nversion='1.0.0'\n",
+    )
+    .unwrap();
+    fs::create_dir(root.join("member/src")).unwrap();
+    fs::write(root.join("member/src/lib.rs"), "").unwrap();
+    let lock = root.join("Cargo.lock");
+    let backup = root.join("Cargo.lock.cargo-depcheck.bak");
+    for path in [
+        lock.clone(),
+        backup.clone(),
+        root.join("Cargo.toml"),
+        root.join("member/Cargo.toml"),
+    ] {
+        let before = fs::read(&path).ok();
+        depcheck()
+            .current_dir(root.join("member"))
+            .args([
+                "depcheck",
+                "--offline",
+                "--no-advisories",
+                "--write-baseline",
+            ])
+            .arg(&path)
+            .assert()
+            .code(2)
+            .stderr(predicate::str::contains("--write-baseline"));
+        assert_eq!(fs::read(path).ok(), before);
+        assert!(!lock.exists());
+    }
+    for path in [&lock, &backup] {
+        fs::write(path, "preserve me").unwrap();
+        depcheck()
+            .current_dir(root.join("member"))
+            .args(["depcheck", "--locked", "--write-baseline"])
+            .arg(std::path::Path::new("..").join(path.file_name().unwrap()))
+            .assert()
+            .code(2)
+            .stderr(predicate::str::contains("--write-baseline"));
+        assert_eq!(fs::read_to_string(path).unwrap(), "preserve me");
+    }
+}
+
+#[test]
+fn baseline_rejects_aliases_but_allows_a_separate_output() {
+    let root = copy_no_deps_fixture();
+    let input = root.join("report.json");
+    let original = r#"{"findings":[]}"#;
+    fs::write(&input, original).unwrap();
+    fs::hard_link(&input, root.join("hardlink.json")).unwrap();
+    let mut targets = vec!["./report.json", "src/../report.json", "hardlink.json"];
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(&root, root.join("link")).unwrap();
+        targets.push("link/report.json");
+    }
+    targets.push("report.json");
+    for target in targets {
+        depcheck()
+            .current_dir(&root)
+            .args([
+                "depcheck",
+                "--offline",
+                "--no-advisories",
+                "--baseline",
+                "report.json",
+                "--write-baseline",
+                target,
+            ])
+            .assert()
+            .code(2)
+            .stderr(predicate::str::contains("--baseline and --write-baseline"));
+        assert_eq!(fs::read_to_string(&input).unwrap(), original);
+    }
+    depcheck()
+        .current_dir(&root)
+        .args([
+            "depcheck",
+            "--offline",
+            "--no-advisories",
+            "--baseline",
+            "report.json",
+            "--write-baseline",
+            "new.json",
+        ])
+        .assert()
+        .success();
+    assert!(root.join("new.json").is_file());
+    assert_eq!(fs::read_to_string(input).unwrap(), original);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn write_baseline_refuses_a_truncated_report() {
     depcheck()
         .args([

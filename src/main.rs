@@ -284,11 +284,34 @@ fn validate_baseline_flags(args: &cli::Args) {
         );
         std::process::exit(2);
     }
-    if let (Some(read), Some(write)) = (args.baseline.as_deref(), args.write_baseline.as_deref()) {
-        if read == write {
+    let Some(write) = args.write_baseline.as_deref() else {
+        return;
+    };
+    // Check the name even for missing files, before metadata can create a
+    // workspace lockfile. A member manifest may be far below its root.
+    let protected = |path: &std::path::Path| {
+        path.file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| {
+                let name = name.trim_end_matches(['.', ' ']);
+                ["Cargo.toml", "Cargo.lock", "Cargo.lock.cargo-depcheck.bak"]
+                    .iter()
+                    .any(|reserved| name.eq_ignore_ascii_case(reserved))
+            })
+    };
+    if protected(write) || write.canonicalize().is_ok_and(|path| protected(&path)) {
+        eprintln!(
+            "error: --write-baseline cannot replace a Cargo file or recovery backup: {}",
+            write.display()
+        );
+        std::process::exit(2);
+    }
+    if let Some(read) = args.baseline.as_deref() {
+        // Compare file identity as well as spelling (relative paths, directory
+        // symlinks, hard links). A new output has no identity yet.
+        if read == write || same_file::is_same_file(read, write).unwrap_or(false) {
             eprintln!(
-                "error: --baseline and --write-baseline both point at {}; comparing against a \
-                 file this run is about to overwrite can never report anything as new",
+                "error: --baseline and --write-baseline both point at {}",
                 read.display()
             );
             std::process::exit(2);

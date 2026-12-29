@@ -146,7 +146,7 @@ async fn run() -> Result<()> {
             report::JsonExtras {
                 unchecked: &analysis.unchecked,
                 duplicates: analysis.duplicates.clone(),
-                ignored: analysis.ignored_with_reason.clone(),
+                ignored: analysis.ignored.clone(),
                 project,
                 advisory_db_age_seconds: analysis
                     .db

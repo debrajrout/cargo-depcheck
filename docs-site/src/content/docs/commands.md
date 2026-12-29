@@ -45,6 +45,11 @@ that appears only when a run compared against `--baseline`. Schema 5
 identifies where each package comes from and reports the age of the advisory
 database.
 
+Each entry in the top-level `ignored` list includes the crate's `name`, its
+configured `reason`, and `expires` as a `YYYY-MM-DD` date. Missing reasons and
+dates are `null`. Active config rules supply these values even when the same
+crate is passed to `--ignore`. Expired config rules are omitted.
+
 ## Shell completions and manual
 
 ```sh

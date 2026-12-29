@@ -13,6 +13,79 @@ fn depcheck() -> Command {
     Command::cargo_bin("cargo-depcheck").expect("binary should build")
 }
 
+fn report_ignored(config_rules: &str, flags: &[&str]) -> serde_json::Value {
+    let dir = tempfile::tempdir().unwrap();
+    let manifest = dir.path().join("Cargo.toml");
+    fs::create_dir(dir.path().join("src")).unwrap();
+    fs::write(dir.path().join("src/main.rs"), "fn main() {}\n").unwrap();
+    fs::write(
+        &manifest,
+        format!(
+            "{}\n[package.metadata.depcheck]\nignore = [{config_rules}]\n",
+            include_str!("fixtures/no-deps/Cargo.toml"),
+        ),
+    )
+    .unwrap();
+    let result = depcheck()
+        .args(["depcheck", "--json", "--offline", "--no-advisories"])
+        .arg("--manifest-path")
+        .arg(manifest)
+        .args(flags)
+        .assert()
+        .success();
+    let mut report: serde_json::Value =
+        serde_json::from_slice(&result.get_output().stdout).unwrap();
+    report["ignored"].take()
+}
+
+#[test]
+fn report_ignore_with_expiry() {
+    let ignored = report_ignored(
+        r#"{ crate = "example", reason = "under review", expires = "2099-03-07" }"#,
+        &[],
+    );
+    assert_eq!(
+        ignored,
+        serde_json::json!([{"name": "example", "reason": "under review", "expires": "2099-03-07"}]),
+    );
+}
+
+#[test]
+fn report_ignore_without_expiry() {
+    let ignored = report_ignored(r#"{ crate = "example", reason = "under review" }"#, &[]);
+    assert_eq!(
+        ignored,
+        serde_json::json!([{"name": "example", "reason": "under review", "expires": null}]),
+    );
+}
+
+#[test]
+fn report_ignore_from_cli_only() {
+    let ignored = report_ignored("", &["--ignore", "example"]);
+    assert_eq!(
+        ignored,
+        serde_json::json!([{"name": "example", "reason": null, "expires": null}]),
+    );
+}
+
+#[test]
+fn report_ignore_preserves_config_metadata_on_cli_overlap() {
+    let ignored = report_ignored(
+        r#"{ crate = "example", reason = "under review", expires = "2099-03-07" }"#,
+        &["--ignore", "example"],
+    );
+    assert_eq!(
+        ignored,
+        serde_json::json!([{"name": "example", "reason": "under review", "expires": "2099-03-07"}]),
+    );
+}
+
+#[test]
+fn report_ignore_omits_expired_config_rule() {
+    let ignored = report_ignored(r#"{ crate = "example", expires = "2000-03-07" }"#, &[]);
+    assert_eq!(ignored, serde_json::json!([]));
+}
+
 fn copy_no_deps_fixture() -> std::path::PathBuf {
     let root = std::env::temp_dir().join(format!(
         "cargo-depcheck-cli-{}-{}",

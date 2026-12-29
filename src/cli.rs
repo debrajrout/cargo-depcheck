@@ -27,6 +27,14 @@ pub enum CargoCommand {
 
 /// Ranked dependency health: security advisories, version lag, and maintenance signals
 #[derive(Parser)]
+#[command(after_long_help = "Exit codes:
+  0  Scan passed all configured policies.
+  1  Health or security policy failed.
+  2  Usage error (invalid flag or configuration).
+  3  Incomplete data or advisory freshness requirement not met.
+  4  Analysis, Cargo metadata or report I/O failed.
+  5  Upgrade or verification failed (upgrade only).
+  6  Existing backup or failed rollback requires recovery (upgrade only).")]
 pub struct Args {
     /// Print a shell completion script or man page instead of running an
     /// analysis. Hidden from --help since it's a one-off setup step, not

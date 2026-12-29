@@ -14,8 +14,8 @@ npm run preview
 Edit the pages in `src/content/docs/` and the sidebar in `astro.config.mjs`.
 The build imports the scoring reference and demo SVGs from `../docs/`.
 Keep examples aligned with the published CLI. The build verifies local links,
-generates compatibility redirects for the two original HTML URLs and checks
-that Pagefind generated the search index.
+including links to element IDs in HTML pages, generates compatibility redirects
+for the two original HTML URLs and checks that Pagefind generated the search index.
 
 The initial release is served from the root of the `gh-pages` branch.
 The Documentation site workflow checks pull requests and deploys the built

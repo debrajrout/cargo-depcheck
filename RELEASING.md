@@ -48,6 +48,20 @@ cargo install cargo-depcheck --version =X.Y.Z --locked --root ./release-smoke
 
 Run the installed binary with `depcheck --version` and a sample project. Check crates.io, the documentation site and the Action with an explicit release version. Promote the Action reference only after testing consumer compatibility.
 
+## When a release runner is unavailable
+
+The tag triggers the full test suite on Ubuntu in preflight and on Windows and
+macOS in parallel. All three must pass before GitHub creates the draft release.
+Archive builds run later and cover all five distribution targets.
+
+If a job is queued, leave the run in place. If GitHub reports that a hosted
+runner could not acquire the job, open **Actions > Release**, select the run
+for the tag and verify its commit. Choose **Re-run jobs > Re-run failed jobs**
+when available. If the run was cancelled and no draft exists, rerun all jobs
+on that same tag. Confirm all three test jobs pass before proceeding.
+For an actual test failure, investigate the log before retrying. Never move
+the tag to a different commit.
+
 ## Recover from failure
 
 - Before publication, keep incomplete assets in draft. Inspect the failing job and rerun failed jobs where safe. Check for an existing draft before restarting release creation.

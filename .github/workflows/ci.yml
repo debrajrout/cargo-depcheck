@@ -17,6 +17,22 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  changes:
+    name: Select CI checks
+    runs-on: ubuntu-latest
+    outputs:
+      docs_only: ${{ steps.scope.outputs.docs_only }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: scope
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: python3 tools/ci_scope.py
+
   packaging:
     name: release tooling and crate contents
     runs-on: ubuntu-latest
@@ -37,6 +53,8 @@ jobs:
           fi
 
   test:
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
     name: test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
@@ -52,6 +70,8 @@ jobs:
       - run: cargo test --all-features --locked
 
   fmt:
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
     name: fmt
     runs-on: ubuntu-latest
     steps:
@@ -64,6 +84,8 @@ jobs:
       - run: cargo fmt --all -- --check
 
   clippy:
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
     name: clippy
     runs-on: ubuntu-latest
     steps:
@@ -77,6 +99,8 @@ jobs:
       - run: cargo clippy --all-targets --all-features --locked -- -D warnings
 
   msrv:
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
     name: msrv (1.91)
     runs-on: ubuntu-latest
     steps:
@@ -90,6 +114,8 @@ jobs:
       - run: cargo build --all-features --locked
 
   deny:
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
     name: cargo-deny
     runs-on: ubuntu-latest
     steps:
@@ -101,6 +127,8 @@ jobs:
           command: check
 
   lockfile:
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
     name: lockfile is a fixpoint
     runs-on: ubuntu-latest
     steps:
@@ -125,6 +153,8 @@ jobs:
   # binary: the download can only ever fetch the *previous* release, so those
   # belong in the job below.
   dogfood-action:
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
     name: dogfood the published Action
     runs-on: ubuntu-latest
     steps:
@@ -164,6 +194,8 @@ jobs:
   # baseline and Markdown output) are exercised before they ship
   # rather than after.
   dogfood-action-unreleased:
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
     name: dogfood the Action against this checkout
     runs-on: ubuntu-latest
     steps:

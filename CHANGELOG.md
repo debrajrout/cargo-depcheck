@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The documentation site includes search, a CLI reference and troubleshooting guides.
 - Release automation checks the tag, crate contents and checksums of all five target archives.
 - JSON schema 5 includes dependency source identity and advisory database age.
+- Ignored crates in JSON now include an expiry date or `null`. Repeating a configured ignore on the CLI preserves its reason and expiry.
 - Security severity and advisory freshness can be enforced independently.
 - Exit codes 4, 5 and 6 distinguish analysis, upgrade and recovery failures.
 - The GitHub Action accepts `version: local`, which skips the release download
@@ -29,6 +30,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Baseline output cannot replace a Cargo manifest, lockfile, recovery backup or the input baseline.
+- Compatible upgrades follow a dependency moved by an earlier update instead of retrying the old version.
+- `explain` distinguishes skipped advisory checks, unknown yank status and sources where neither check applies.
 - Closing a pipe early no longer panics while printing a report. Other output errors still fail the command.
 - `explain` rejects a zero path limit and flags that only apply to ranked reports before it starts analysis.
 - Metadata and RustSec matches are restricted to crates.io sources.
@@ -36,7 +40,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Registry requests run up to 16 at a time and keep completed results on timeout.
 - SARIF reports use relative paths and put CVSS scores on vulnerability rules.
 - The Action checks downloaded release digests and binary versions.
-
 - Upgrade analysis requires a current lockfile, including during dry runs.
   Upgrades create an exclusive backup and retain it if rollback fails.
 - Frozen mode uses local caches for both registry and RustSec data.

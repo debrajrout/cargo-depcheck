@@ -295,6 +295,7 @@ dependencies = [
  "predicates",
  "reqwest",
  "rustsec",
+ "same-file",
  "semver",
  "serde",
  "serde_json",

@@ -13,6 +13,79 @@ fn depcheck() -> Command {
     Command::cargo_bin("cargo-depcheck").expect("binary should build")
 }
 
+fn report_ignored(config_rules: &str, flags: &[&str]) -> serde_json::Value {
+    let dir = tempfile::tempdir().unwrap();
+    let manifest = dir.path().join("Cargo.toml");
+    fs::create_dir(dir.path().join("src")).unwrap();
+    fs::write(dir.path().join("src/main.rs"), "fn main() {}\n").unwrap();
+    fs::write(
+        &manifest,
+        format!(
+            "{}\n[package.metadata.depcheck]\nignore = [{config_rules}]\n",
+            include_str!("fixtures/no-deps/Cargo.toml"),
+        ),
+    )
+    .unwrap();
+    let result = depcheck()
+        .args(["depcheck", "--json", "--offline", "--no-advisories"])
+        .arg("--manifest-path")
+        .arg(manifest)
+        .args(flags)
+        .assert()
+        .success();
+    let mut report: serde_json::Value =
+        serde_json::from_slice(&result.get_output().stdout).unwrap();
+    report["ignored"].take()
+}
+
+#[test]
+fn report_ignore_with_expiry() {
+    let ignored = report_ignored(
+        r#"{ crate = "example", reason = "under review", expires = "2099-03-07" }"#,
+        &[],
+    );
+    assert_eq!(
+        ignored,
+        serde_json::json!([{"name": "example", "reason": "under review", "expires": "2099-03-07"}]),
+    );
+}
+
+#[test]
+fn report_ignore_without_expiry() {
+    let ignored = report_ignored(r#"{ crate = "example", reason = "under review" }"#, &[]);
+    assert_eq!(
+        ignored,
+        serde_json::json!([{"name": "example", "reason": "under review", "expires": null}]),
+    );
+}
+
+#[test]
+fn report_ignore_from_cli_only() {
+    let ignored = report_ignored("", &["--ignore", "example"]);
+    assert_eq!(
+        ignored,
+        serde_json::json!([{"name": "example", "reason": null, "expires": null}]),
+    );
+}
+
+#[test]
+fn report_ignore_preserves_config_metadata_on_cli_overlap() {
+    let ignored = report_ignored(
+        r#"{ crate = "example", reason = "under review", expires = "2099-03-07" }"#,
+        &["--ignore", "example"],
+    );
+    assert_eq!(
+        ignored,
+        serde_json::json!([{"name": "example", "reason": "under review", "expires": "2099-03-07"}]),
+    );
+}
+
+#[test]
+fn report_ignore_omits_expired_config_rule() {
+    let ignored = report_ignored(r#"{ crate = "example", expires = "2000-03-07" }"#, &[]);
+    assert_eq!(ignored, serde_json::json!([]));
+}
+
 fn copy_no_deps_fixture() -> std::path::PathBuf {
     let root = std::env::temp_dir().join(format!(
         "cargo-depcheck-cli-{}-{}",
@@ -378,6 +451,105 @@ fn a_missing_baseline_file_explains_how_to_create_one() {
         .assert()
         .code(2)
         .stderr(predicate::str::contains("--write-baseline"));
+}
+
+#[test]
+fn baseline_protects_workspace_files_before_cargo_runs() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fs::create_dir(root.join("member")).unwrap();
+    fs::write(root.join("Cargo.toml"), "[workspace]\nmembers=['member']\n").unwrap();
+    fs::write(
+        root.join("member/Cargo.toml"),
+        "[package]\nname='member'\nversion='1.0.0'\n",
+    )
+    .unwrap();
+    fs::create_dir(root.join("member/src")).unwrap();
+    fs::write(root.join("member/src/lib.rs"), "").unwrap();
+    let lock = root.join("Cargo.lock");
+    let backup = root.join("Cargo.lock.cargo-depcheck.bak");
+    for path in [
+        lock.clone(),
+        backup.clone(),
+        root.join("Cargo.toml"),
+        root.join("member/Cargo.toml"),
+    ] {
+        let before = fs::read(&path).ok();
+        depcheck()
+            .current_dir(root.join("member"))
+            .args([
+                "depcheck",
+                "--offline",
+                "--no-advisories",
+                "--write-baseline",
+            ])
+            .arg(&path)
+            .assert()
+            .code(2)
+            .stderr(predicate::str::contains("--write-baseline"));
+        assert_eq!(fs::read(path).ok(), before);
+        assert!(!lock.exists());
+    }
+    for path in [&lock, &backup] {
+        fs::write(path, "preserve me").unwrap();
+        depcheck()
+            .current_dir(root.join("member"))
+            .args(["depcheck", "--locked", "--write-baseline"])
+            .arg(std::path::Path::new("..").join(path.file_name().unwrap()))
+            .assert()
+            .code(2)
+            .stderr(predicate::str::contains("--write-baseline"));
+        assert_eq!(fs::read_to_string(path).unwrap(), "preserve me");
+    }
+}
+
+#[test]
+fn baseline_rejects_aliases_but_allows_a_separate_output() {
+    let root = copy_no_deps_fixture();
+    let input = root.join("report.json");
+    let original = r#"{"findings":[]}"#;
+    fs::write(&input, original).unwrap();
+    fs::hard_link(&input, root.join("hardlink.json")).unwrap();
+    let mut targets = vec!["./report.json", "src/../report.json", "hardlink.json"];
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(&root, root.join("link")).unwrap();
+        targets.push("link/report.json");
+    }
+    targets.push("report.json");
+    for target in targets {
+        depcheck()
+            .current_dir(&root)
+            .args([
+                "depcheck",
+                "--offline",
+                "--no-advisories",
+                "--baseline",
+                "report.json",
+                "--write-baseline",
+                target,
+            ])
+            .assert()
+            .code(2)
+            .stderr(predicate::str::contains("--baseline and --write-baseline"));
+        assert_eq!(fs::read_to_string(&input).unwrap(), original);
+    }
+    depcheck()
+        .current_dir(&root)
+        .args([
+            "depcheck",
+            "--offline",
+            "--no-advisories",
+            "--baseline",
+            "report.json",
+            "--write-baseline",
+            "new.json",
+        ])
+        .assert()
+        .success();
+    assert!(root.join("new.json").is_file());
+    assert_eq!(fs::read_to_string(input).unwrap(), original);
+    fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -852,6 +1024,69 @@ fn path_dependencies_are_not_applicable_not_unknown() {
     assert_eq!(report["summary"]["not_applicable"], 2);
     assert_eq!(report["summary"]["unknown"], 0);
     assert_eq!(report["summary"]["healthy"], 0);
+}
+
+#[test]
+fn repeated_ignore_counts_once() {
+    let assert = depcheck()
+        .args([
+            "depcheck",
+            "--manifest-path",
+            PATH_CHAIN_MANIFEST,
+            "--no-advisories",
+            "--threshold",
+            "0",
+            "--json",
+            "--ignore",
+            "chain-mid",
+            "--ignore",
+            "chain-mid",
+        ])
+        .assert()
+        .success();
+    let report: serde_json::Value =
+        serde_json::from_slice(&assert.get_output().stdout).expect("valid JSON report");
+
+    assert_eq!(report["summary"]["total"], 2);
+    assert_eq!(report["summary"]["ignored"], 1);
+    let findings = report["findings"].as_array().expect("findings array");
+    assert_eq!(findings.len(), 1);
+    assert_eq!(findings[0]["name"], "chain-leaf");
+}
+
+#[test]
+fn flag_overrides_env_which_overrides_cargo_toml_threshold() {
+    let root = copy_no_deps_fixture();
+    let manifest = root.join("Cargo.toml");
+    let mut contents = fs::read_to_string(&manifest).unwrap();
+    contents.push_str("\n[package.metadata.depcheck]\nthreshold = 90\n");
+    fs::write(&manifest, contents).unwrap();
+
+    let run_threshold = |env_val: Option<&str>, flag_val: Option<&str>| -> f64 {
+        let mut cmd = depcheck();
+        cmd.env_remove("CARGO_DEPCHECK_THRESHOLD")
+            .env_remove("CARGO_DEPCHECK_FAIL_ON");
+        if let Some(val) = env_val {
+            cmd.env("CARGO_DEPCHECK_THRESHOLD", val);
+        }
+        cmd.args(["depcheck", "--json", "--no-advisories", "--manifest-path"])
+            .arg(&manifest);
+        if let Some(val) = flag_val {
+            cmd.args(["--threshold", val]);
+        }
+        let assert = cmd.assert().success();
+        let report: serde_json::Value =
+            serde_json::from_slice(&assert.get_output().stdout).expect("valid JSON report");
+        report["summary"]["threshold"]
+            .as_f64()
+            .expect("summary.threshold must be numeric")
+    };
+
+    assert_eq!(run_threshold(None, None), 90.0);
+    assert_eq!(run_threshold(Some("50"), None), 50.0);
+    assert_eq!(run_threshold(Some("50"), Some("20")), 20.0);
+
+    fs::remove_dir_all(root).unwrap();
 }
 
 #[test]

@@ -720,7 +720,7 @@ fn upgrade_help_documents_the_safety_controls() {
 fn analysis_scope_resolves_features_and_platforms_offline() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
-    for name in ["app", "base", "extra", "win", "linux"] {
+    for name in ["app", "base", "extra", "win", "linux", "macos"] {
         let path = root.join(name);
         fs::create_dir_all(path.join("src")).unwrap();
         fs::write(path.join("src/lib.rs"), "").unwrap();
@@ -744,6 +744,8 @@ extra = { path = "../extra", optional = true }
 win = { path = "../win" }
 [target.'cfg(target_os = "linux")'.dependencies]
 linux = { path = "../linux" }
+[target.'cfg(target_os = "macos")'.dependencies]
+macos = { path = "../macos" }
 "#,
     );
     fs::write(&manifest, contents).unwrap();
@@ -767,11 +769,11 @@ linux = { path = "../linux" }
         names.sort();
         names
     };
-    assert_eq!(names(&[]), ["base", "linux", "win"]);
-    assert_eq!(names(&["--no-default-features"]), ["linux", "win"]);
+    assert_eq!(names(&[]), ["base", "linux", "macos", "win"]);
+    assert_eq!(names(&["--no-default-features"]), ["linux", "macos", "win"]);
     assert_eq!(
         names(&["--all-features"]),
-        ["base", "extra", "linux", "win"]
+        ["base", "extra", "linux", "macos", "win"]
     );
     assert_eq!(
         names(&[
@@ -787,10 +789,45 @@ linux = { path = "../linux" }
         names(&["--target", "x86_64-pc-windows-msvc", "--frozen"]),
         ["base", "win"]
     );
+    assert_eq!(
+        names(&[
+            "--target",
+            "x86_64-unknown-linux-gnu",
+            "--target",
+            "x86_64-pc-windows-msvc",
+        ]),
+        ["base", "linux", "win"]
+    );
+    run(&["--target", "bogus-triple"])
+        .assert()
+        .code(4)
+        .stderr(predicate::str::contains(
+            "could not find specification for target",
+        ));
     run(&["--features", "missing"]).assert().code(4);
     run(&["explain", "extra", "--features", "extras"])
         .assert()
         .success();
+    run(&[
+        "explain",
+        "win",
+        "--target",
+        "x86_64-unknown-linux-gnu",
+        "--target",
+        "x86_64-pc-windows-msvc",
+    ])
+    .assert()
+    .success();
+    run(&[
+        "explain",
+        "macos",
+        "--target",
+        "x86_64-unknown-linux-gnu",
+        "--target",
+        "x86_64-pc-windows-msvc",
+    ])
+    .assert()
+    .code(2);
 }
 
 #[test]
@@ -866,6 +903,19 @@ fn analysis_scope_rejects_partial_upgrade_verification() {
             .code(2)
             .stderr(predicate::str::contains("cannot be used"));
     }
+    depcheck()
+        .args([
+            "depcheck",
+            "upgrade",
+            "--compatible",
+            "--target",
+            "x86_64-unknown-linux-gnu",
+            "--target",
+            "x86_64-pc-windows-msvc",
+        ])
+        .assert()
+        .code(2)
+        .stderr(predicate::str::contains("--target cannot be used"));
 }
 
 #[test]
